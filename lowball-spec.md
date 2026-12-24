@@ -125,12 +125,18 @@ const Bid = z.object({
 `price(items, model, calibration)` is a pure function:
 
 - `S` is the total of `steps`. `B` is the starting context: system prompt, brief and likely files. `G` is the context added per step, 1,500 tokens to begin with.
-- Step `i` sends `B + i * G` input tokens. If the model has a cache-read price, charge the part already sent at that price and only the new part at full price.
+- Step `i` sends `B + i * G` input tokens. Charge new text at the model's cache-write price, or at its input price if it has no cache-write price. If the model has a cache-read price, charge the part already sent at that price.
 - Output is the total of `outputTokens`, plus 400 tokens per step for thinking and tool calls.
-- `mid` is the sum. The user sees a range: `low = mid * 0.7` and `high = mid * 1.6`.
-- **The deal limit is `high`.**
+- `mid` is the sum. The likely range is `low = mid * 0.7` to `high = mid * 1.6`.
+- **The deal limit** is the largest value, over every planned call, of: limit multiplier x planned cost of the calls before it, plus the hold-back for that call. It is never below `high`.
+- The limit multiplier is the `high` multiplier, but never less than 1.5. With less, nothing pauses, but the wrap-up message (section 7) comes too early on most exact quotes.
+- The hold-back for a planned call is the least the meter would accept for it (section 7): its worst-case input plus 1,000 output tokens. For text that does not exist yet, count 4 bytes per token.
 
-**Calibration.** After every finished job, save `actual / mid` for that model. After 5 jobs, use the 20th and 80th percentile of those ratios in place of 0.7 and 1.6. Freeze prices and calibration when bidding starts, so a quote cannot move while the user haggles.
+Without this, small deals pause too early: the meter needs room for the worst case of the next call, and `high` alone does not leave it.
+
+**Every bid shows two things:** the likely range (`low` to `high`) and the limit. The receipt shows what was really spent.
+
+**Calibration.** After every finished job, save `actual / mid` for that model. After 5 jobs, use the 20th and 80th percentile of those ratios in place of 0.7 and 1.6. The likely range uses the learned values as they are. The limit multiplier still never goes below 1.5. Freeze prices and calibration when bidding starts, so a quote cannot move while the user haggles.
 
 **Money.** Store whole micro-dollars (one millionth of a dollar) as integers. Never use floats for totals. Always round costs up. The screen can show dollars or rupees. The rupee rate is a setting, shown next to the switch. Show amounts under one cent as "under $0.01", not as zero.
 
@@ -138,13 +144,15 @@ const Bid = z.object({
 
 The user picks a bid, can lock any items they refuse to lose, and types an offer. The answer comes from code, with no model call, so it is instant and free.
 
+**An offer is about the limit, not the likely range.** The asking price of a bid is the limit with all of its items.
+
 `answer(offer, bids, locked, chosenModel)`:
 
 1. List every choice: each bidder with its core item, its locked items and any subset of its other items. That is at most 96 choices.
-2. Price them all. Keep those where `high <= offer`.
-3. Prefer the model the user is talking to. Then prefer the most valuable scope: `tests` 10, `docs` 3, `cleanup` 1. Then the lowest price.
+2. Price them all. Keep those where `limit <= offer`.
+3. Prefer the model the user is talking to. Then prefer the most valuable scope: `tests` 10, `docs` 3, `cleanup` 1. Then the lowest limit.
 4. If the chosen model has no choice that fits but another does, offer that one: "I can't do it for $0.04. DeepSeek can, without the docs."
-5. If nothing fits, name the lowest possible price and what it buys.
+5. If nothing fits, name the lowest possible price and what it buys. This is also a limit: the lowest one of any choice.
 
 Locks belong to a kind of item, not an id, because each bidder writes its own ids. If the offer is above the asking price, charge the asking price and say so.
 
@@ -165,9 +173,13 @@ Every model call goes through two functions. Nothing else may call a model.
 - Thinking tokens are billed as output and must fit in the output allowance. Set reasoning effort to `low` for every role. Sonnet 5.6 cannot turn thinking off.
 - The token count is still an estimate. If a call ever costs more than its reservation, log it as a `reserve_miss` and show it in the eval report. Do not hide it.
 
-Because each call holds back its worst case, a job can pause a little before the limit. That is expected.
+Because each call holds back its worst case, a job that costs much more than its quote pauses before the limit. That is expected. A job that matches its quote must not pause, and neither must one where each call costs 25% more (section 5 sets the limit for this).
 
-At 80% spent, add one message for the agent: finish the core item, run the tests and stop. At the limit, pause and give the user three choices:
+**Wrap-up message.** When the money left after the current call would not cover two more calls, add one message for the agent: finish the agreed items, core first, and start nothing else, then run the tests and stop. Say roughly how many calls the money still covers. "Cover" means the hold-backs of the next two calls. The size of the second one is not known yet, so plan it with `G`. Check this before the first call too. The message always comes before a pause, unless the limit is too small for even one call. If the user adds money, it can be sent again.
+
+A tool result can be much longer than planned, so that not even the wrap-up message fits. Then shorten that result until it does. Say in the result that it was cut and how to read the rest.
+
+When the next call does not fit, pause and give the user three choices:
 
 - **Add money**, which raises the limit by the amount they type
 - **Keep the work so far**, which goes to review
@@ -241,7 +253,7 @@ The server saves each event and sends it over the WebSocket. The screen is built
 type Event =
   | { type: 'state'; state: JobState }
   | { type: 'brief'; brief: Brief }
-  | { type: 'bid'; model: string; bid: Bid; low: number; mid: number; high: number }
+  | { type: 'bid'; model: string; bid: Bid; low: number; mid: number; high: number; limit: number }
   | { type: 'offer'; amount: number; locked: Kind[] }
   | { type: 'counter'; choice: Choice | null; line: string }
   | { type: 'deal'; model: string; items: Item[]; limit: number }
@@ -271,6 +283,7 @@ The look is a **yellow taxi with a working meter**. It must not look like a term
 +--------------------+--------------------+----------------------+
 | DeepSeek Flash     | GPT-6.1 Terra      | Claude Sonnet        |
 | under $0.01        | $0.05 to 0.13      | $0.13 to 0.29        |
+| Limit: under $0.01 | Limit: $0.16       | Limit: $0.36         |
 | [x] Fix timeout    | [x] Fix timeout    | [x] Fix timeout      |
 | [ ] Add a test     | [ ] Add 2 tests    | [ ] Add 3 tests      |
 |                    | [ ] Update docs    | [ ] Tidy session.ts  |
@@ -282,7 +295,7 @@ The look is a **yellow taxi with a working meter**. It must not look like a term
 +----------------------------------------------------------------+
 ```
 
-The numbers above only show the layout. The box beside an item is its lock.
+The numbers above only show the layout. The first line of a bid is the likely range. The second is the limit, the most the job can cost. The box beside an item is its lock.
 
 **Running.** The meter is large at the top left: spent, limit, and the amount held for the current call. The steps run down the left as stops on a route. The diff fills the right side and grows as files change. "Stop" is always visible.
 
@@ -298,6 +311,8 @@ Every screen needs an empty, loading and error state. It must work at 390 px wid
 - A lower offer never gets a bigger scope from the same model
 - Locked items are never removed, and the core item is always there
 - A price never drops while the model and items stay the same
+- For deals of 2 to 25 steps on all three bidder models: no pause when the quote is exact, no pause when each call costs 25% more, and the wrap-up message always comes before a pause
+- The limit is never below `high`
 - Paths with `..`, absolute paths and links that point outside are refused
 - `edit_file` refuses text that matches zero times or twice
 - The server refuses a wrong token, `Host` or `Origin`
