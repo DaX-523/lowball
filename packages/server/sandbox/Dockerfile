@@ -1,0 +1,6 @@
+FROM node:24-bookworm-slim
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates git ripgrep python3 python3-pip python3-venv python3-pytest \
+ && rm -rf /var/lib/apt/lists/* \
+ && mkdir -m 1777 /home/agent
+WORKDIR /work

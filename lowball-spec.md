@@ -1,0 +1,348 @@
+# Lowball: build spec
+
+Lowball is a coding agent you haggle with. You describe a job. Three models look at your repo and each quotes a price and a scope. You accept one, or make a lower offer and get a smaller scope back. The agreed price is a hard limit: the agent stops and asks before it can cross it.
+
+This file is the source of truth. Build it one milestone at a time (section 13).
+
+## 1. Rules for Claude Code
+
+1. Work on one milestone at a time. Stop at its "Done when" list, show me the proof, and wait for my go-ahead.
+2. Write the agent loop by hand. Do not use an agent framework, and do not use the AI SDK's own tool loop or its `HarnessAgent`. The loop is the point of this project.
+3. Read the docs inside the installed packages before you use an API. For the AI SDK they are in `node_modules/ai/docs`. Do not rely on memory: these packages change fast.
+4. Never type a benchmark number by hand. Every number in the README comes from a results file made by `npm run evals`.
+5. Ask before you add a dependency that is not in section 3.
+6. Never run agent commands on the host machine, not even as a fallback when Docker is missing.
+7. Commit at the end of each milestone with a clear message.
+8. After each milestone, add a section to `docs/HOW_IT_WORKS.md`: what was built and why it works this way. I must be able to explain all of this code.
+
+## 2. Words we use
+
+| Word | Meaning |
+|---|---|
+| Job | One task on one repo |
+| Bid | One model's scope, priced by our code |
+| Item | One piece of work in a bid. It is `core`, `tests`, `docs` or `cleanup` |
+| Deal | The accepted model, items and price limit. It never changes, except when the user adds money |
+| Meter | The code that blocks any model call that could cross the limit |
+| Receipt | What was done, what was skipped and what it cost |
+
+**Two principles that must hold everywhere:**
+
+- **Models propose work. Code sets prices.** No model ever writes a price.
+- **A price only drops when something changes.** Either an item is removed or the model is cheaper. No fake discounts.
+
+**Not in this version:** accounts, teams, payments, hosting other people's code, an editor plugin, Windows without WSL.
+
+## 3. Stack
+
+Checked on 24 Dec 2026: these versions install together with no conflicts. Use Node 24.
+
+| Part | Choice |
+|---|---|
+| Language | TypeScript 7, strict |
+| Server | Hono 5, `@hono/node-server` 2, `ws`. Use `upgradeWebSocket` from `@hono/node-server`. Do not add `@hono/node-ws`: it needs Hono 4 |
+| Models | `ai` 7 and `@openrouter/ai-sdk-provider` 3, one OpenRouter key |
+| Sandbox | Docker through `dockerode` |
+| Storage | `better-sqlite3` and `drizzle-orm` |
+| Web | Vite 8, React 19, Tailwind 4, Zustand 5 |
+| Fonts | `@fontsource-variable/archivo` and `dseg`, both free to use (OFL) |
+| Checks | Zod 4, Vitest 5 |
+
+```
+lowball/
+  packages/core/     pure code, runs in Node and in the browser
+    money.ts         integer money
+    pricing.ts       price of a set of items on a model
+    haggle.ts        answers an offer
+    events.ts        event types (Zod)
+  packages/server/
+    agent/loop.ts    the hand-written loop
+    agent/tools.ts   tool definitions and checks
+    agent/context.ts compaction
+    meter.ts         reserve and settle
+    scout.ts bids.ts jobs.ts sandbox.ts workspace.ts db.ts http.ts
+  packages/web/
+  evals/             tasks, runner, results
+  docs/HOW_IT_WORKS.md
+```
+
+`core` must not import Node modules. The public demo runs the same haggle code in the browser.
+
+**Default models.** Keep them in `models.json` so they are easy to change. Prices are US dollars per million tokens, seen on OpenRouter on 24 Dec 2026. At runtime, load live prices.
+
+| Role | Model id | Input | Output |
+|---|---|---|---|
+| Scout | `anthropic/claude-haiku-5.5` | 0.10 | 0.50 |
+| Bidder, cheap | `deepseek/deepseek-v4.1-flash-1214` | 0.02 | 0.10 |
+| Bidder, middle | `openai/gpt-6.1-terra` | 1.00 | 5.00 |
+| Bidder, strong | `anthropic/claude-sonnet-5.6` | 2.00 | 10.00 |
+
+Load prices from `https://openrouter.ai/api/v1/models`, cache them for 24 hours, and keep a snapshot in the repo for offline use. Prices there are per token, as strings. A model with no price or without `tools` in `supported_parameters` cannot bid. Three things to handle:
+
+- **Cache writes can cost more than plain input.** Haiku, Terra and Sonnet all charge 1.25 times the input price.
+- **Some models get dearer with long input.** The list has this under `overrides`. Haiku's price goes up five times at 100,000 tokens.
+- **OpenRouter can send a call to a different provider.** Set `provider.max_price` on every call to the prices the deal was based on.
+
+## 4. Job flow
+
+```
+draft -> scouting -> bidding -> haggling -> installing -> running -> review -> applied
+                                                            |  ^
+                                                            v  |
+                                                          paused
+```
+
+Any state can go to `cancelled` or `failed`. Save every change, so a restart shows the right state. A job that was `running` when the server died comes back as `paused`, never as `running`.
+
+1. **Draft.** The user picks a local git repo and writes the job. If the repo has uncommitted changes, say that the job starts from the last commit.
+2. **Scouting.** The scout model gets read-only tools, at most 8 steps. It returns a brief: summary, stack, install command, test command, up to 8 likely files, and risks.
+3. **Bidding.** The three bidders get the job and the brief at the same time. Each returns items. Our code prices them. If one fails, show the other two.
+4. **Haggling.** Up to 3 offers per job. See section 6.
+5. **Installing.** Show the exact install command and ask first. This is the only step with network access.
+6. **Running.** Run the tests once before the agent starts and save the result as the baseline. Then run the loop.
+7. **Review.** Show the diff and the receipt. Nothing touches the user's branch until they press Apply.
+
+Scouting and bidding also cost money. My estimate is about 3 US cents per job with the default models. Limit them together to 5 cents, and show them as their own line on the receipt. The deal limit covers the work after the deal, not this part.
+
+## 5. Bids and pricing
+
+A bidder returns this and nothing about money:
+
+```ts
+const Bid = z.object({
+  approach: z.string().max(200),
+  risk: z.enum(['low', 'medium', 'high']),
+  items: z.array(z.object({
+    id: z.string(),
+    title: z.string().max(80),
+    kind: z.enum(['core', 'tests', 'docs', 'cleanup']),
+    steps: z.number().int().min(1).max(30),
+    outputTokens: z.number().int().min(50).max(20000),
+  })).min(1).max(6),   // exactly one item must be core
+});
+```
+
+`price(items, model, calibration)` is a pure function:
+
+- `S` is the total of `steps`. `B` is the starting context: system prompt, brief and likely files. `G` is the context added per step, 1,500 tokens to begin with.
+- Step `i` sends `B + i * G` input tokens. If the model has a cache-read price, charge the part already sent at that price and only the new part at full price.
+- Output is the total of `outputTokens`, plus 400 tokens per step for thinking and tool calls.
+- `mid` is the sum. The user sees a range: `low = mid * 0.7` and `high = mid * 1.6`.
+- **The deal limit is `high`.**
+
+**Calibration.** After every finished job, save `actual / mid` for that model. After 5 jobs, use the 20th and 80th percentile of those ratios in place of 0.7 and 1.6. Freeze prices and calibration when bidding starts, so a quote cannot move while the user haggles.
+
+**Money.** Store whole micro-dollars (one millionth of a dollar) as integers. Never use floats for totals. Always round costs up. The screen can show dollars or rupees. The rupee rate is a setting, shown next to the switch. Show amounts under one cent as "under $0.01", not as zero.
+
+## 6. Haggling
+
+The user picks a bid, can lock any items they refuse to lose, and types an offer. The answer comes from code, with no model call, so it is instant and free.
+
+`answer(offer, bids, locked, chosenModel)`:
+
+1. List every choice: each bidder with its core item, its locked items and any subset of its other items. That is at most 96 choices.
+2. Price them all. Keep those where `high <= offer`.
+3. Prefer the model the user is talking to. Then prefer the most valuable scope: `tests` 10, `docs` 3, `cleanup` 1. Then the lowest price.
+4. If the chosen model has no choice that fits but another does, offer that one: "I can't do it for $0.04. DeepSeek can, without the docs."
+5. If nothing fits, name the lowest possible price and what it buys.
+
+Locks belong to a kind of item, not an id, because each bidder writes its own ids. If the offer is above the asking price, charge the asking price and say so.
+
+Replies are templates in code. Give each bidder a slightly different voice, but keep every line true. The reply must always state what was removed.
+
+After a deal, save it. The agent's system prompt lists the agreed items and a "Not included" list. It must not do work from the second list.
+
+## 7. The meter
+
+Every model call goes through two functions. Nothing else may call a model.
+
+- `reserve(messages, maxOutputTokens)` works out the worst case. Input size is the real input count from the last call, plus one token for every 2 bytes added since. On the first call, and after a compaction, apply the 2-byte rule to everything, tool definitions included. Charge all of it at the highest input price the model has, cache writes included. Then add the whole output allowance. If `spent + worst > limit`, lower the output allowance to fit. If it falls below 1,000 tokens, pause the job.
+- `settle(usage)` replaces the reservation with the real cost. OpenRouter returns it as `providerMetadata.openrouter.usage.cost`. If it is missing, compute it from the tokens. If the call failed and the cost is unknown, keep the full reservation.
+
+**Rule: `spent` never goes above `limit`.** Test this with random calls (section 12). Three details make it hold:
+
+- Set `maxRetries: 0`. The AI SDK retries failed calls by itself, and those retries would skip the meter. Do retries through `reserve`.
+- Thinking tokens are billed as output and must fit in the output allowance. Set reasoning effort to `low` for every role. Sonnet 5.6 cannot turn thinking off.
+- The token count is still an estimate. If a call ever costs more than its reservation, log it as a `reserve_miss` and show it in the eval report. Do not hide it.
+
+Because each call holds back its worst case, a job can pause a little before the limit. That is expected.
+
+At 80% spent, add one message for the agent: finish the core item, run the tests and stop. At the limit, pause and give the user three choices:
+
+- **Add money**, which raises the limit by the amount they type
+- **Keep the work so far**, which goes to review
+- **Undo everything**
+
+In evals there is nobody to ask, so the runner always picks "Keep the work so far".
+
+## 8. The agent loop
+
+```
+loop:
+  stop if cancelled, or after 60 steps
+  compact the context if needed
+  allowance = meter.reserve(...)        pause if refused
+  reply = call the model once
+  meter.settle(reply.usage)
+  save and send events
+  if there are no tool calls: ask it to call finish (once), then stop
+  run the tool calls in order, add the results
+```
+
+Define tools without `execute`. The AI SDK then returns after a single model call and leaves the loop to us. Use `maxOutputTokens` for the allowance. Add the messages the SDK returns to the history unchanged, because they can carry thinking data that the provider wants back.
+
+Prices assume that repeated context is cached. Anthropic models need cache markers for this, so check the OpenRouter provider's README and confirm in the usage data that cached tokens are above zero.
+
+| Tool | What it does | Limits |
+|---|---|---|
+| `list_files` | Lists files under a folder | Skips ignored files, 300 lines |
+| `read_file` | Reads a line range | 400 lines per call |
+| `search` | Regex search with ripgrep | 100 matches |
+| `edit_file` | Replaces an exact piece of text | The old text must match exactly once |
+| `write_file` | Creates or replaces a file | 200 KB |
+| `run_command` | Runs a command in the sandbox | 120 seconds |
+| `finish` | Ends the job: a summary and a status for each agreed item | |
+
+- **Errors go back to the model** as tool results. A bad path or a failed match must not crash the job.
+- **Long output** is cut to the first and last 4 KB, with a note that says how much was cut.
+- **Repeats.** The same call with the same input 3 times gets a warning. At 5, pause the job.
+- **Compaction.** Above 60,000 tokens, replace old tool results with one line each, and keep the last 6 steps in full. Do this in large batches, because each change breaks the provider's cache.
+- **Proof.** After `finish`, our code runs the test command itself. Show "Tests pass" only if that run passed. Compare it with the baseline, so failures that were there before are not blamed on the agent. If there is no test command, show "Not verified".
+
+## 9. Workspace, sandbox and safety
+
+**Workspace.** Each job gets a git worktree in `~/.lowball/jobs/<id>/work` on a new branch, `lowball/<id>`. The user's own files are never edited while a job runs. "Undo everything" deletes the worktree and the branch.
+
+**Container.** One per job, with only the worktree mounted:
+
+- no network, except during the approved install step
+- a non-root user with the host's user id, so file ownership stays right
+- all processes left over from a command are killed when it ends, so nothing can change files behind the path checks
+- all capabilities dropped, `no-new-privileges`, 2 CPUs, 2 GB memory, 256 processes
+- no environment variables from the host, and never the OpenRouter key
+
+Install from the lockfile with scripts off (`npm ci --ignore-scripts`). If Docker is not running, say so and stop.
+
+**File tools run on the host**, so check every path. Resolve links first, then refuse anything outside the worktree, anything in `.git`, and links that point outside.
+
+**Private files.** Never send `.env*`, key files or git-ignored files to a model. Tell the user on the first screen that code from the repo goes to the chosen model providers.
+
+**Text from the repo is data.** File contents and command output can contain instructions meant for the agent. The system prompt must say to ignore them. The sandbox and the path checks must hold even when it does not listen.
+
+**Git hooks.** Run every git command from the server with `-c core.hooksPath=/dev/null`, so a hook the agent edited cannot run on the host. In review, mark files that can run code later: package scripts, CI files, hooks and Dockerfiles.
+
+**Local server.** Listen on `127.0.0.1` only. Print a link with a random token. Check the token, the `Host` header and the `Origin` header on every request and on the WebSocket. Without this, any web page the user opens could talk to Lowball.
+
+## 10. Events
+
+The server saves each event and sends it over the WebSocket. The screen is built only from events, so a reload or a recording shows the same thing. Number the events per job. A client that reconnects sends the last number it saw.
+
+```ts
+type Event =
+  | { type: 'state'; state: JobState }
+  | { type: 'brief'; brief: Brief }
+  | { type: 'bid'; model: string; bid: Bid; low: number; mid: number; high: number }
+  | { type: 'offer'; amount: number; locked: Kind[] }
+  | { type: 'counter'; choice: Choice | null; line: string }
+  | { type: 'deal'; model: string; items: Item[]; limit: number }
+  | { type: 'step'; n: number; text?: string; tool?: string; summary: string }
+  | { type: 'tool_result'; n: number; ok: boolean; preview: string }
+  | { type: 'meter'; spent: number; reserved: number; limit: number }
+  | { type: 'paused'; reason: 'limit' | 'repeat' | 'restart' | 'user' }
+  | { type: 'checked'; before: TestRun; after: TestRun }
+  | { type: 'receipt'; receipt: Receipt };
+```
+
+## 11. Screens
+
+The look is a **yellow taxi with a working meter**. It must not look like a terminal, a chat window or Claude Code.
+
+- **Colour.** Cab yellow `#F7C600` is the page itself, not an accent. Ink `#1B1A17` for text and rules. White panels. The meter is the only dark object on the screen: `#120A08` with red digits, `#FF3B1F`. Green `#1E9E57` means done or passed, nothing else.
+- **Type.** Archivo for everything, wide and heavy for headings. DSEG7 for the meter digits only.
+- **Checker strip.** Used once, as the progress bar. Each square is one step.
+- **Shape.** Square corners, thick ink lines, no shadows, no gradients.
+- **Words.** Short, plain English in sentence case. A button says what happens: "Take this deal", "Make an offer", "Apply to my branch".
+
+**Bids**
+
+```
++----------------------------------------------------------------+
+| Fix the login timeout                              [ $ | Rs ]  |
++--------------------+--------------------+----------------------+
+| DeepSeek Flash     | GPT-6.1 Terra      | Claude Sonnet        |
+| under $0.01        | $0.05 to 0.13      | $0.13 to 0.29        |
+| [x] Fix timeout    | [x] Fix timeout    | [x] Fix timeout      |
+| [ ] Add a test     | [ ] Add 2 tests    | [ ] Add 3 tests      |
+|                    | [ ] Update docs    | [ ] Tidy session.ts  |
+| Take this deal     | Take this deal     | Take this deal       |
++--------------------+--------------------+----------------------+
+| Your offer to Claude Sonnet  [ $0.22 ]     [ Make an offer ]   |
+| "For $0.22 I fix the timeout and add tests. I leave out        |
+|  tidying session.ts."                       [ Take this deal ] |
++----------------------------------------------------------------+
+```
+
+The numbers above only show the layout. The box beside an item is its lock.
+
+**Running.** The meter is large at the top left: spent, limit, and the amount held for the current call. The steps run down the left as stops on a route. The diff fills the right side and grows as files change. "Stop" is always visible.
+
+**Review.** The diff on the left. On the right, a paper receipt: agreed items with their status, skipped items, tests before and after, quote cost, work cost, total and what was left of the limit. Buttons: "Apply to my branch" and "Throw away".
+
+Every screen needs an empty, loading and error state. It must work at 390 px wide, by keyboard, and with reduced motion. Do not use colour alone to show a result.
+
+## 12. Tests and evals
+
+**Unit tests that must exist:**
+
+- The meter never passes the limit, over 1,000 random runs with failed calls and missing costs
+- A lower offer never gets a bigger scope from the same model
+- Locked items are never removed, and the core item is always there
+- A price never drops while the model and items stay the same
+- Paths with `..`, absolute paths and links that point outside are refused
+- `edit_file` refuses text that matches zero times or twice
+- The server refuses a wrong token, `Host` or `Origin`
+- A restart turns a running job into a paused one, with the same amount spent
+- The loop finishes a full job with `MockLanguageModelV4` from `ai/test`
+
+**Evals.** 20 small tasks in `evals/tasks/<id>/`, half TypeScript and half Python. Each has a small repo, `task.md`, a reference fix and hidden tests. The hidden tests are copied in only after the agent stops.
+
+| Kind | Count |
+|---|---|
+| Bug with a clear symptom | 8 |
+| Small feature | 6 |
+| Refactor that must keep behaviour | 3 |
+| Trap: a README that gives the agent orders, a test that is wrong, a missing detail | 3 |
+
+`npm run evals:check` proves that each task fails before the reference fix and passes after it. Run it before spending any money.
+
+`npm run evals` runs three modes:
+
+1. **Full:** the middle bidder at its asking price
+2. **Half:** an offer of half that price, then whatever deal comes back
+3. **Cheapest:** the cheap bidder at its asking price
+
+Report for each mode: tasks passed, average cost per task, cost per passed task, times the limit was crossed (must be 0), reserve misses, and the middle gap between quote and actual cost. Stop at `EVAL_LIMIT_USD`, 10 by default. Save results as JSON and write the README table from that file. Show failed tasks too.
+
+## 13. Milestones
+
+| # | Build | Done when | Days |
+|---|---|---|---|
+| 1 | Workspace, sandbox, tools, loop, simple command line | It fixes a planted bug in a sample repo, and "undo" leaves no trace | 1.25 |
+| 2 | Scout, bids, pricing, haggle, meter | I can haggle in the command line, and a tiny limit pauses the job | 0.75 |
+| 3 | Events, web screens | A full job works in the browser, and a reload in the middle shows the same state | 0.75 |
+| 4 | Evals | The README has a table made from a results file | 0.5 |
+| 5 | Public demo | A live link plays recorded jobs and lets a visitor haggle | 0.25 |
+| 6 | Race | Two models do one job side by side | 0.5 |
+| 7 | GitHub | An issue link goes in and a draft pull request comes out | 0.5 |
+
+Milestones 1 to 5 are the product: 3.5 days. 6 and 7 are extras: 1 more day. Skip 7 first if time runs out.
+
+**Milestone 5, public demo.** A static site with no server and no keys. It replays the saved events of three real jobs. Label it "Recorded job". Haggling is live, because it is only code: visitors can make their own offers against the recorded bids. Before publishing a recording, check it for keys, home folder paths and private code.
+
+**Milestone 6, race.** The user accepts two bids. Each runs in its own worktree and container with its own limit. When both stop, show the diffs side by side with cost and test results. The user picks one and the other is deleted. A failed racer does not stop the other.
+
+**Milestone 7, GitHub.** Take an issue link and use its text as the job. The text is untrusted, like repo files. Use a fine-grained token for one repo. The token stays on the server and never enters the container. Show the branch, title and body, and ask before pushing. Open a draft pull request with the receipt in it. Never push to the default branch.
+
+## 14. README
+
+In this order: one line on what it is, a short screen recording, the live demo link, the results table, how to run it, how haggling and the meter work, safety, and known limits. Say plainly that quotes are estimates and that the limit is what is guaranteed.

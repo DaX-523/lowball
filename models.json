@@ -1,0 +1,8 @@
+{
+  "scout": "anthropic/claude-haiku-5.5",
+  "bidders": {
+    "cheap": "deepseek/deepseek-v4.1-flash-1214",
+    "middle": "openai/gpt-6.1-terra",
+    "strong": "anthropic/claude-sonnet-5.6"
+  }
+}
