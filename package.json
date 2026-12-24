@@ -12,7 +12,8 @@
     "lowball": "node --env-file-if-exists=.env packages/server/cli.ts",
     "sample": "node samples/make.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p packages/core/tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "evals:check": "node evals/check.ts"
   },
   "devDependencies": {
     "@types/dockerode": "^4.0.2",

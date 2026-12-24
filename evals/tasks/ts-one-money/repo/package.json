@@ -1,0 +1,6 @@
+{
+  "name": "documents",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test" }
+}
