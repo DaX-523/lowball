@@ -154,7 +154,13 @@ The user picks a bid, can lock any items they refuse to lose, and types an offer
 4. If the chosen model has no choice that fits but another does, offer that one: "I can't do it for $0.04. DeepSeek can, without the docs."
 5. If nothing fits, name the lowest possible price and what it buys. This is also a limit: the lowest one of any choice.
 
-Locks belong to a kind of item, not an id, because each bidder writes its own ids. If the offer is above the asking price, charge the asking price and say so.
+Locks belong to a kind of item, not an id, because each bidder writes its own ids. A bid that has no item of a locked kind cannot win the deal, because the user refuses to lose that work. The reply must give that as the reason, not the price:
+
+- If only the chosen bid lacks it, say so, and offer another bid that has it.
+- If no bid has it, say so and ask the user to unlock it. No offer can fix that.
+- If no single bid has all the locked kinds together, say that.
+
+If the offer is above the asking price, charge the asking price and say so.
 
 Replies are templates in code. Give each bidder a slightly different voice, but keep every line true. The reply must always state what was removed.
 
@@ -164,8 +170,13 @@ After a deal, save it. The agent's system prompt lists the agreed items and a "N
 
 Every model call goes through two functions. Nothing else may call a model.
 
-- `reserve(messages, maxOutputTokens)` works out the worst case. Input size is the real input count from the last call, plus one token for every 2 bytes added since. On the first call, and after a compaction, apply the 2-byte rule to everything, tool definitions included. Charge all of it at the highest input price the model has, cache writes included. Then add the whole output allowance. If `spent + worst > limit`, lower the output allowance to fit. If it falls below 1,000 tokens, pause the job.
+- `reserve(messages, maxOutputTokens)` works out the worst case. Input size is the smaller of two safe counts (below). Charge all of it at the highest input price the model has, cache writes included. Then add the whole output allowance. If `spent + worst > limit`, lower the output allowance to fit. If it falls below 1,000 tokens, pause the job.
 - `settle(usage)` replaces the reservation with the real cost. OpenRouter returns it as `providerMetadata.openrouter.usage.cost`. If it is missing, compute it from the tokens. If the call failed and the cost is unknown, keep the full reservation.
+
+**The two counts.** Both are a worst case, so the smaller one is still safe:
+
+- One token for every 2 bytes of everything, tool definitions included. The first call has only this one.
+- The provider's real input count from the last call, plus one token for every 2 bytes added since. In this count, the model's own last reply is at most twice its real output tokens, plus 50. Signed thinking is long in bytes but short in tokens. This count also holds after a compaction, which only makes text smaller.
 
 **Rule: `spent` never goes above `limit`.** Test this with random calls (section 12). Three details make it hold:
 
@@ -175,7 +186,7 @@ Every model call goes through two functions. Nothing else may call a model.
 
 Because each call holds back its worst case, a job that costs much more than its quote pauses before the limit. That is expected. A job that matches its quote must not pause, and neither must one where each call costs 25% more (section 5 sets the limit for this).
 
-**Wrap-up message.** When the money left after the current call would not cover two more calls, add one message for the agent: finish the agreed items, core first, and start nothing else, then run the tests and stop. Say roughly how many calls the money still covers. "Cover" means the hold-backs of the next two calls. The size of the second one is not known yet, so plan it with `G`. Check this before the first call too. The message always comes before a pause, unless the limit is too small for even one call. If the user adds money, it can be sent again.
+**Wrap-up message.** When the money left after the current call would not cover two more calls, add one message for the agent: finish the agreed items, core first, and start nothing else, then run the tests and stop. Say roughly how many calls the money still covers. "Cover" means the hold-backs of the next two calls. The size of the second one is not known yet, so plan it with `G`. If the deal plans replies longer than 1,000 tokens, the first of the two calls needs room for a reply that long. The planned length is the total of `outputTokens` divided by `S`, plus 400. Without this, replies that write a lot of code are cut off even when the quote is exact. Check this before the first call too. The message always comes before a pause, unless the limit is too small for even one call. To make that true, `reserve` leaves enough for one more call until the message is sent. If the user adds money, it can be sent again.
 
 A tool result can be much longer than planned, so that not even the wrap-up message fits. Then shorten that result until it does. Say in the result that it was cut and how to read the rest.
 
@@ -197,6 +208,7 @@ loop:
   reply = call the model once
   meter.settle(reply.usage)
   save and send events
+  if the reply was cut off: run nothing, tell the model, and go round again
   if there are no tool calls: ask it to call finish (once), then stop
   run the tool calls in order, add the results
 ```
@@ -215,6 +227,7 @@ Prices assume that repeated context is cached. Anthropic models need cache marke
 | `run_command` | Runs a command in the sandbox | 120 seconds |
 | `finish` | Ends the job: a summary and a status for each agreed item | |
 
+- **Cut-off replies.** If a reply stops because it ran out of output room, never run its tool calls, not even one that looks whole. A `write_file` that is cut in the middle would leave half a file. Leave the reply out of the history, because a provider can refuse broken calls and thinking. Tell the model that it was cut off, that nothing was run, and to work in smaller parts. If the money left cannot cover another call, the job pauses. After 3 cut-off replies in a row, pause the job.
 - **Errors go back to the model** as tool results. A bad path or a failed match must not crash the job.
 - **Long output** is cut to the first and last 4 KB, with a note that says how much was cut.
 - **Repeats.** The same call with the same input 3 times gets a warning. At 5, pause the job.
@@ -315,6 +328,8 @@ Every screen needs an empty, loading and error state. It must work at 390 px wid
 - The limit is never below `high`
 - Paths with `..`, absolute paths and links that point outside are refused
 - `edit_file` refuses text that matches zero times or twice
+- A `write_file` call that is cut in the middle does not change the file, and the model is told
+- When no bid has an item of a locked kind, the reply says so
 - The server refuses a wrong token, `Host` or `Origin`
 - A restart turns a running job into a paused one, with the same amount spent
 - The loop finishes a full job with `MockLanguageModelV4` from `ai/test`
@@ -336,7 +351,7 @@ Every screen needs an empty, loading and error state. It must work at 390 px wid
 2. **Half:** an offer of half that price, then whatever deal comes back
 3. **Cheapest:** the cheap bidder at its asking price
 
-Report for each mode: tasks passed, average cost per task, cost per passed task, times the limit was crossed (must be 0), reserve misses, and the middle gap between quote and actual cost. Stop at `EVAL_LIMIT_USD`, 10 by default. Save results as JSON and write the README table from that file. Show failed tasks too.
+Report for each mode: tasks passed, average cost per task, cost per passed task, times the limit was crossed (must be 0), reserve misses, and the middle gap between quote and actual cost. Also report how often the wrap-up message came, and in how many of those jobs an agreed item was skipped after it. Next to it, show the share of skipped items in jobs without the message. This shows if the message really does no harm. An item counts as skipped if the agent's status for it is not `done`, or if the job ended without `finish`. Stop at `EVAL_LIMIT_USD`, 10 by default. Save results as JSON and write the README table from that file. Show failed tasks too.
 
 ## 13. Milestones
 

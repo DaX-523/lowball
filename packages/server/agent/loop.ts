@@ -1,7 +1,9 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { APICallError, generateText, type LanguageModel, type ModelMessage, type ToolSet } from 'ai';
+import type { CallUsage, Meter } from '../meter.ts';
 import { COMPACT_ABOVE, compact, roughTokens } from './context.ts';
 import type { FinishReport, ToolOutcome } from './tools.ts';
+import { wrapUpIfLow } from './wrapup.ts';
 
 export const MAX_STEPS = 60;
 const MAX_OUTPUT_TOKENS = 8_000;
@@ -9,30 +11,15 @@ const CALL_TIMEOUT = 5 * 60_000;
 const MAX_TRIES = 3;
 const REPEAT_WARN = 3;
 const REPEAT_PAUSE = 5;
-
-export type CallUsage = {
-  inputTokens: number;
-  cachedTokens: number;
-  outputTokens: number;
-  /** What OpenRouter says the call cost, in dollars. */
-  cost: number | undefined;
-};
-
-/**
- * The loop asks before every model call and reports after it. Milestone 2 puts the real meter
- * behind this. `reserve` returns how many output tokens the call may use, or null to refuse it.
- */
-export type Meter = {
-  reserve(messages: ModelMessage[], maxOutputTokens: number): number | null;
-  /** null means the call failed and its cost is unknown. */
-  settle(usage: CallUsage | null): void;
-};
+/** A cut-off reply costs its whole allowance and gets nothing done, so few in a row are enough. */
+const CUT_OFF_PAUSE = 3;
 
 export type LoopEvent =
   | { type: 'step'; n: number; text?: string; tool?: string; summary: string }
   | { type: 'tool_result'; n: number; ok: boolean; preview: string }
   | { type: 'usage'; n: number; usage: CallUsage }
-  | { type: 'compacted'; saved: number };
+  | { type: 'compacted'; saved: number }
+  | { type: 'wrap_up'; calls: number };
 
 export type LoopEnd =
   | { status: 'finished'; report: FinishReport }
@@ -52,16 +39,23 @@ export type LoopOptions = {
   onEvent?: (event: LoopEvent) => void;
   signal?: AbortSignal | undefined;
   maxSteps?: number;
+  /** The most output one call may ask for. The meter can lower it. */
+  maxOutputTokens?: number;
   retryDelayMs?: number;
+  /** Carries on with a job that was paused, for example after the user added money. */
+  resume?: { messages: ModelMessage[]; steps: number };
 };
 
 export async function runLoop(options: LoopOptions): Promise<{ end: LoopEnd; steps: number; messages: ModelMessage[] }> {
   const { signal, runTool, onEvent = () => {}, maxSteps = MAX_STEPS } = options;
-  const messages: ModelMessage[] = [{ role: 'user', content: options.task }];
+  const messages: ModelMessage[] = options.resume?.messages ?? [{ role: 'user', content: options.task }];
   const repeats = new Map<string, number>();
-  let contextTokens = 0;
+  // A resumed job starts with this unset, so the wrap-up message can come again after more money.
+  const wrapUp = { sent: false };
+  let contextTokens = roughTokens(messages);
   let askedToFinish = false;
-  let steps = 0;
+  let cutOffs = 0;
+  let steps = options.resume?.steps ?? 0;
   const stop = (end: LoopEnd) => ({ end, steps, messages });
 
   while (true) {
@@ -73,11 +67,24 @@ export async function runLoop(options: LoopOptions): Promise<{ end: LoopEnd; ste
       if (saved > 0) onEvent({ type: 'compacted', saved });
     }
 
-    const call = await callModel(options, messages);
+    const call = await callModel(options, messages, wrapUp);
     if (call.kind === 'end') return stop(call.end);
     const { reply, usage } = call;
     const n = ++steps;
     onEvent({ type: 'usage', n, usage });
+
+    // A reply that ran out of room can hold half a file, or a command without its end. So nothing
+    // in it is run, not even a call that looks whole. It is also left out of the history, because
+    // a provider can refuse the broken calls and thinking in it.
+    if (call.cutOff) {
+      const doing = reply.toolCalls.map(({ toolName, input }) => describe(toolName, input)).join(', ');
+      onEvent({ type: 'step', n, summary: `Reply cut off, so nothing was run${doing && `: ${doing}`}` });
+      messages.push(cutOffMessage(call.allowance, doing));
+      contextTokens = usage.inputTokens + roughTokens(messages.at(-1));
+      if (++cutOffs >= CUT_OFF_PAUSE) return stop({ status: 'paused', reason: 'repeat' });
+      continue;
+    }
+    cutOffs = 0;
 
     // Unchanged, because these can carry thinking data that the provider wants back.
     messages.push(...reply.responseMessages);
@@ -158,15 +165,37 @@ export async function runLoop(options: LoopOptions): Promise<{ end: LoopEnd; ste
 
 type Reply = Pick<Awaited<ReturnType<typeof generateText>>, 'responseMessages' | 'toolCalls' | 'text'>;
 
+type Call =
+  | { kind: 'reply'; reply: Reply; usage: CallUsage; allowance: number; cutOff: boolean }
+  | { kind: 'end'; end: LoopEnd };
+
+const cutOffMessage = (allowance: number, doing: string): ModelMessage => ({
+  role: 'user',
+  content:
+    `Your last reply was cut off, because a reply can be ${allowance} tokens at most, thinking included. ` +
+    `${doing ? `It was calling: ${doing}. ` : ''}Nothing in it was run and no file was changed. ` +
+    'Work in smaller parts, with one tool call per reply. For a long file, use write_file for the first part, then add the rest with edit_file.',
+});
+
 /** One model call, with retries. The SDK's own retries are off because they would skip the meter. */
 async function callModel(
   options: LoopOptions,
   messages: ModelMessage[],
-): Promise<{ kind: 'reply'; reply: Reply; usage: CallUsage } | { kind: 'end'; end: LoopEnd }> {
-  const { meter, signal, cacheMarkers = false, retryDelayMs = 1_000 } = options;
+  wrapUp: { sent: boolean },
+): Promise<Call> {
+  const { meter, signal, cacheMarkers = false, retryDelayMs = 1_000, maxOutputTokens = MAX_OUTPUT_TOKENS } = options;
   const marker = cacheMarkers ? { providerOptions: CACHE_MARKER } : {};
   for (let attempt = 1; ; attempt++) {
-    const allowance = meter.reserve(messages, MAX_OUTPUT_TOKENS);
+    // Before every try, because a failed one can use up money too.
+    if (!wrapUp.sent) {
+      const added = wrapUpIfLow(meter, messages);
+      if (added) {
+        wrapUp.sent = true;
+        options.onEvent?.({ type: 'wrap_up', calls: added.calls });
+      }
+    }
+    // Until the message is sent, keep enough for one more call, so it always comes before a pause.
+    const allowance = meter.reserve(messages, maxOutputTokens, !wrapUp.sent);
     if (allowance === null) return { kind: 'end', end: { status: 'paused', reason: 'limit' } };
     const timeout = AbortSignal.timeout(CALL_TIMEOUT);
     try {
@@ -187,7 +216,9 @@ async function callModel(
         cost: metadata?.usage?.cost,
       };
       meter.settle(usage);
-      return { kind: 'reply', reply, usage };
+      // Some providers say "tool calls" even when they stopped at the limit, so check the count too.
+      const cutOff = reply.finishReason === 'length' || usage.outputTokens >= allowance;
+      return { kind: 'reply', reply, usage, allowance, cutOff };
     } catch (error) {
       meter.settle(null);
       if (signal?.aborted) return { kind: 'end', end: { status: 'stopped', reason: 'cancelled' } };

@@ -88,6 +88,8 @@ function print(event: JobEvent): void {
       const { inputTokens, cachedTokens, outputTokens, cost } = event.usage;
       return console.log(`     ${inputTokens} in (${cachedTokens} cached), ${outputTokens} out, $${(cost ?? 0).toFixed(6)}`);
     }
+    case 'wrap_up':
+      return console.log(`     Told the agent to wrap up: money for about ${event.calls} more replies`);
     case 'compacted':
       return console.log(`     Shortened old results, about ${event.saved} tokens saved`);
   }

@@ -1,0 +1,62 @@
+import type { ModelMessage } from 'ai';
+import { plannedReply, price, planCalls, type BidItem, type Calibration, type ModelPrices } from '@lowball/core/pricing.ts';
+import { wrapUpIfLow } from '../agent/wrapup.ts';
+import { DealMeter } from '../meter.ts';
+
+export type Play = {
+  prices: ModelPrices;
+  items: BidItem[];
+  startBytes: number;
+  calibration: Calibration;
+  /** How much dearer each call is than planned. */
+  cost?: number;
+  /** How much bigger the text added in each step is than planned. */
+  growth?: number;
+  /** How many calls the job needs. Default: as many as planned. */
+  calls?: number;
+};
+
+const FIXED = 6_000;
+const STEP_BYTES = 6_000;
+
+/** A message of exactly this many bytes, which is how the meter measures it. */
+function sized(bytes: number, build: (fill: string) => ModelMessage): ModelMessage {
+  return build('x'.repeat(Math.max(0, bytes - Buffer.byteLength(JSON.stringify(build(''))))));
+}
+
+/** Plays a deal call by call, the way the loop does, with a provider that behaves as the plan says. */
+export function play({ prices, items, startBytes, calibration, cost = 1, growth = 1, calls }: Play) {
+  const model = { prices, startBytes };
+  const quote = price(items, model, calibration);
+  const plan = planCalls(items, model);
+  const needed = calls ?? plan.length;
+  const meter = new DealMeter({ limit: quote.limit, prices, fixedBytes: FIXED, replyTokens: plannedReply(items) });
+  const messages: ModelMessage[] = [sized(startBytes - FIXED, (content) => ({ role: 'user', content }))];
+  let messageBefore: number | null = null;
+  let cut = 0;
+
+  for (let n = 1; n <= needed; n++) {
+    const last = plan.at(-1)!;
+    const beyond = Math.max(0, n - plan.length);
+    const step = plan[n - 1] ?? { ...last, contextTokens: last.contextTokens + beyond * 1_500 };
+    if (messageBefore === null && wrapUpIfLow(meter, messages)) messageBefore = n;
+    const allowance = meter.reserve(messages, 24_000, messageBefore === null);
+    if (allowance === null) return { quote, meter, paused: n, messageBefore, cut, planned: plan.length };
+    if (allowance < step.outputTokens) cut++;
+    meter.settle({
+      inputTokens: Math.round(step.contextTokens + (growth - 1) * (n - 1) * 1_500),
+      cachedTokens: 0,
+      outputTokens: step.outputTokens,
+      // Never more than was held back: a real call cannot be, short of a wrong token count.
+      cost: Math.min((step.cost * cost) / 1e12, meter.reserved / 1e6 || Infinity),
+    });
+    const id = `c${n}`;
+    const reply: ModelMessage = { role: 'assistant', content: [{ type: 'tool-call', toolCallId: id, toolName: 'read_file', input: { path: 'a.js' } }] };
+    const rest = STEP_BYTES * growth - Buffer.byteLength(JSON.stringify(reply));
+    messages.push(reply, sized(rest, (value) => ({
+      role: 'tool',
+      content: [{ type: 'tool-result', toolCallId: id, toolName: 'read_file', output: { type: 'text', value } }],
+    })));
+  }
+  return { quote, meter, paused: null, messageBefore, cut, planned: plan.length };
+}

@@ -1,8 +1,9 @@
 import { APICallError } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { describe, expect, it, vi } from 'vitest';
-import { runLoop, type LoopEvent, type LoopOptions, type Meter } from '../agent/loop.ts';
+import { runLoop, type LoopEvent, type LoopOptions } from '../agent/loop.ts';
 import { toolDefinitions, type FinishReport, type ToolOutcome } from '../agent/tools.ts';
+import type { Meter } from '../meter.ts';
 import { call, finish, reply, say } from './helpers.ts';
 
 type Reply = ReturnType<typeof reply>;
@@ -21,7 +22,7 @@ function setup(replies: Array<Reply | Error> | ((n: number, promptTokens: number
   const runTool = vi.fn(async (name: string, input: unknown): Promise<ToolOutcome> =>
     name === 'finish' ? { ok: true, output: 'Job ended.', finish: input as FinishReport } : { ok: true, output: `ran ${name}` },
   );
-  const meter = { reserve: vi.fn<Meter['reserve']>((_messages, max) => max), settle: vi.fn<Meter['settle']>() };
+  const meter = { reserve: vi.fn<Meter['reserve']>((_messages, max) => max), settle: vi.fn<Meter['settle']>(), outlook: () => ({ low: false, calls: 99 }), overflow: () => 0 };
   const options: LoopOptions = {
     model, runTool, meter, instructions: 'rules', task: 'the job', tools: toolDefinitions,
     onEvent: (event) => events.push(event), retryDelayMs: 1, ...more,

@@ -1,8 +1,10 @@
 import type Docker from 'dockerode';
 import type { LanguageModel, ModelMessage } from 'ai';
-import { runLoop, type CallUsage, type LoopEnd, type LoopEvent, type Meter } from './agent/loop.ts';
+import { dollarsToMicros } from '@lowball/core/money.ts';
+import { runLoop, type LoopEnd, type LoopEvent } from './agent/loop.ts';
 import { buildInstructions } from './agent/prompt.ts';
 import { runTool, toolDefinitions, type Item } from './agent/tools.ts';
+import type { CallUsage, Meter } from './meter.ts';
 import { connectDocker, ensureImage, removeContainers, Sandbox, SandboxError, type CommandResult } from './sandbox.ts';
 import {
   createWorkspace,
@@ -16,8 +18,8 @@ import {
 const INSTALL_TIMEOUT = 10 * 60_000;
 
 /**
- * Stands in for the meter until milestone 2. It only looks at money already spent, so the last
- * call can go over the cap. It is here so that a runaway loop cannot spend much.
+ * Stands in for the real meter while the command line has no deals, and so no limit. It only looks
+ * at money already spent, so the last call can go over the cap. It stops a runaway loop.
  */
 export class SpendCap implements Meter {
   spentMicros = 0;
@@ -32,7 +34,15 @@ export class SpendCap implements Meter {
   }
 
   settle(usage: CallUsage | null): void {
-    if (usage?.cost !== undefined) this.spentMicros += Math.ceil(usage.cost * 1_000_000);
+    if (usage?.cost !== undefined) this.spentMicros += dollarsToMicros(usage.cost);
+  }
+
+  outlook(): { low: boolean; calls: number } {
+    return { low: false, calls: 99 };
+  }
+
+  overflow(): number {
+    return 0;
   }
 }
 

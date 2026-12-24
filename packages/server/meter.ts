@@ -1,0 +1,212 @@
+import { asSchema, type ModelMessage, type ToolSet } from 'ai';
+import { dollarsToMicros, microsToPicos, picosToMicros, type Micros } from '@lowball/core/money.ts';
+import {
+  holdBack,
+  LIKELY_BYTES,
+  MIN_OUTPUT_TOKENS,
+  ratesAt,
+  STEP_TOKENS,
+  WORST_BYTES,
+  type ModelPrices,
+} from '@lowball/core/pricing.ts';
+
+export type CallUsage = {
+  inputTokens: number;
+  cachedTokens: number;
+  outputTokens: number;
+  /** What OpenRouter says the call cost, in dollars. */
+  cost: number | undefined;
+};
+
+/** What the loop needs from a meter. It asks before every model call and reports after it. */
+export type Meter = {
+  /**
+   * How many output tokens the next call may use, or null to refuse it. With `keepNext`, the
+   * answer leaves enough money for one more call after this one.
+   */
+  reserve(messages: ModelMessage[], maxOutputTokens: number, keepNext: boolean): number | null;
+  /** null means the call failed and its cost is unknown. */
+  settle(usage: CallUsage | null): void;
+  /** `low` means the money left does not cover two more calls. `calls` is a rough count of what it does cover. */
+  outlook(messages: ModelMessage[]): { low: boolean; calls: number };
+  /** How many input tokens too big the next call is. 0 or less means it fits. */
+  overflow(messages: ModelMessage[]): number;
+};
+
+export type ReserveMiss = { reserved: Micros; cost: Micros };
+
+/** Room kept free for the wrap-up message, in worst-case tokens. */
+export const WRAP_UP_TOKENS = 300;
+const WORST_STEP = (STEP_TOKENS * LIKELY_BYTES) / WORST_BYTES;
+/** Even after shortening, tool results keep about this many worst-case tokens. */
+const SHORT_RESULTS = 1_000;
+
+const jsonBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value) ?? '');
+
+/** The size of everything in a call that is not a message. The quote must use this too. */
+export async function fixedBytes(instructions: string, tools: ToolSet): Promise<number> {
+  let bytes = Buffer.byteLength(instructions);
+  for (const [name, tool] of Object.entries(tools)) {
+    bytes += jsonBytes({ name, description: tool.description, parameters: await asSchema(tool.inputSchema).jsonSchema });
+  }
+  return bytes;
+}
+
+/**
+ * Blocks any model call that could cross the limit.
+ * Before a call it holds back the worst case. After the call it swaps that for the real cost.
+ */
+export class DealMeter implements Meter {
+  spent: Micros = 0;
+  reserved: Micros = 0;
+  limit: Micros;
+  /** Calls that cost more than was held back. This should stay empty, and must never be hidden. */
+  readonly misses: ReserveMiss[] = [];
+
+  readonly #prices: ModelPrices;
+  readonly #fixedBytes: number;
+  readonly #replyTokens: number;
+  /** What the provider counted in the last call, and how many messages that covered. */
+  #known: { messages: number; inputTokens: number; outputTokens: number } | null = null;
+  #asked: { messages: number; inputTokens: number } | null = null;
+  readonly #outputs: number[] = [];
+  readonly #sizes = new WeakMap<ModelMessage, number>();
+
+  /** `replyTokens` is how long a planned reply is. The meter does not cut replies shorter than that if it can help it. */
+  constructor(deal: { limit: Micros; prices: ModelPrices; fixedBytes: number; replyTokens?: number }) {
+    this.limit = deal.limit;
+    this.#prices = deal.prices;
+    this.#fixedBytes = deal.fixedBytes;
+    this.#replyTokens = Math.max(deal.replyTokens ?? 0, MIN_OUTPUT_TOKENS);
+  }
+
+  addMoney(amount: Micros): void {
+    if (!Number.isSafeInteger(amount) || amount <= 0) throw new RangeError('Add an amount above zero');
+    this.limit += amount;
+  }
+
+  reserve(messages: ModelMessage[], maxOutputTokens: number, keepNext: boolean): number | null {
+    const input = this.#worstInput(messages);
+    const rates = ratesAt(this.#prices, input);
+    const room = this.#left() - input * rates.dearestInput;
+    let allowance = Math.min(maxOutputTokens, tokensFor(room, rates.output));
+    if (allowance < MIN_OUTPUT_TOKENS) return null;
+    if (keepNext) allowance = this.#allowanceBeforeNext(input, allowance);
+    if (allowance < MIN_OUTPUT_TOKENS) return null;
+    this.reserved = picosToMicros(input * rates.dearestInput + allowance * rates.output);
+    this.#asked = { messages: messages.length, inputTokens: input };
+    return allowance;
+  }
+
+  settle(usage: CallUsage | null): void {
+    const reserved = this.reserved;
+    this.reserved = 0;
+    const cost = usage && this.#costOf(usage);
+    // Nobody can say what this call cost, so count all that was held back for it.
+    if (cost === null) {
+      this.spent += reserved;
+      return;
+    }
+    if (cost > reserved) this.misses.push({ reserved, cost });
+    this.spent += cost;
+    if (usage && usage.inputTokens > 0 && this.#asked) {
+      this.#known = { messages: this.#asked.messages, inputTokens: usage.inputTokens, outputTokens: usage.outputTokens };
+      this.#outputs.push(usage.outputTokens);
+    }
+  }
+
+  outlook(messages: ModelMessage[]): { low: boolean; calls: number } {
+    const input = this.#worstInput(messages);
+    const low = this.#left() < this.#twoCalls(input, this.#replyTokens);
+
+    let left = this.#left();
+    let calls = 0;
+    let seen = this.#known?.inputTokens ?? 0;
+    let fresh = Math.ceil(((input - seen) * WORST_BYTES) / LIKELY_BYTES);
+    const output = this.#outputs.length > 0 ? this.#outputs.reduce((a, b) => a + b, 0) / this.#outputs.length : MIN_OUTPUT_TOKENS;
+    let worst = input;
+    while (calls < 99 && holdBack(this.#prices, worst) <= left) {
+      const rates = ratesAt(this.#prices, seen + fresh);
+      left -= seen * rates.repeated + fresh * rates.fresh + output * rates.output;
+      calls++;
+      seen += fresh;
+      fresh = STEP_TOKENS;
+      worst = seen + WORST_STEP;
+    }
+    return { low, calls };
+  }
+
+  overflow(messages: ModelMessage[]): number {
+    const input = this.#worstInput(messages);
+    const rates = ratesAt(this.#prices, input);
+    return input - tokensFor(this.#left() - MIN_OUTPUT_TOKENS * rates.output, rates.dearestInput);
+  }
+
+  #left(): number {
+    return microsToPicos(this.limit - this.spent);
+  }
+
+  /**
+   * What this call and the one after it can cost at worst, if this reply gets that much room.
+   * The reply comes back as input next time, so a long reply makes the next call dearer too.
+   */
+  #twoCalls(input: number, replyTokens: number): number {
+    const reply = (replyTokens * LIKELY_BYTES) / WORST_BYTES;
+    const next = input + WRAP_UP_TOKENS + Math.max(WORST_STEP, reply + SHORT_RESULTS);
+    return holdBack(this.#prices, input, replyTokens) + holdBack(this.#prices, next);
+  }
+
+  /** The most output this call may use, so that one more call is still possible after it. 0 if there is no such amount. */
+  #allowanceBeforeNext(input: number, most: number): number {
+    const fits = (allowance: number) => this.#twoCalls(input, allowance) <= this.#left();
+    if (fits(most)) return most;
+    let low = Math.min(this.#replyTokens, most);
+    if (!fits(low)) return 0;
+    let high = most;
+    while (high - low > 1) {
+      const middle = Math.floor((low + high) / 2);
+      if (fits(middle)) low = middle;
+      else high = middle;
+    }
+    return low;
+  }
+
+  /** One token for every 2 bytes, except where the provider has already counted for us. */
+  #worstInput(messages: ModelMessage[]): number {
+    const everything = Math.ceil((this.#fixedBytes + this.#bytes(messages)) / WORST_BYTES);
+    if (!this.#known) return everything;
+    const [reply, ...rest] = messages.slice(this.#known.messages);
+    let added = Math.ceil(this.#bytes(rest) / WORST_BYTES);
+    if (reply) {
+      const worst = Math.ceil(this.#bytes([reply]) / WORST_BYTES);
+      // Signed thinking is long in bytes but short in tokens. The provider has just counted this
+      // reply, so twice that count is a safe worst case, and often a much smaller one.
+      added += reply.role === 'assistant' ? Math.min(worst, this.#known.outputTokens * 2 + 50) : worst;
+    }
+    // Compaction only makes the counted part smaller, so the old count is still a safe worst case.
+    return Math.min(everything, this.#known.inputTokens + added);
+  }
+
+  #bytes(messages: ModelMessage[]): number {
+    let total = 0;
+    for (const message of messages) {
+      let size = this.#sizes.get(message);
+      if (size === undefined) this.#sizes.set(message, (size = jsonBytes(message)));
+      total += size;
+    }
+    return total;
+  }
+
+  /** null if neither the cost nor the tokens are known. */
+  #costOf(usage: CallUsage): Micros | null {
+    if (usage.cost !== undefined && Number.isFinite(usage.cost) && usage.cost >= 0) return dollarsToMicros(usage.cost);
+    if (!(usage.inputTokens > 0)) return null;
+    const rates = ratesAt(this.#prices, usage.inputTokens);
+    const cached = Math.min(usage.cachedTokens, usage.inputTokens);
+    return picosToMicros(
+      cached * rates.repeated + (usage.inputTokens - cached) * rates.dearestInput + usage.outputTokens * rates.output,
+    );
+  }
+}
+
+const tokensFor = (money: number, rate: number) => (rate === 0 ? (money < 0 ? -1 : Infinity) : Math.floor(money / rate));

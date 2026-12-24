@@ -37,7 +37,7 @@ async function record(modelId: string) {
   const { end } = await runLoop({
     ...openModel(modelId, 'test-key'),
     instructions: 'rules', task: 'the job', tools: toolDefinitions,
-    meter: { reserve: () => 4321, settle: () => {} },
+    meter: { reserve: () => 4321, settle: () => {}, outlook: () => ({ low: false, calls: 99 }), overflow: () => 0 },
     runTool: async (name, input) =>
       name === 'finish' ? { ok: true, output: '', finish: input as FinishReport } : { ok: true, output: 'text' },
     onEvent: (event) => events.push(event),
