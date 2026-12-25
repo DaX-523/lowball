@@ -94,12 +94,15 @@ export const WORST_BYTES = 2;
 /** With less than this, the wrap-up message comes too early on most exact quotes. */
 const MIN_LIMIT_RATIO = 1.5;
 
-/** What a job really costs, compared with `mid`. */
-export type Calibration = { low: number; high: number };
-export const DEFAULT_CALIBRATION: Calibration = { low: 0.7, high: 1.6 };
-const JOBS_NEEDED = 5;
+/**
+ * What finished jobs say about the plan. `middle` corrects it: the middle one of all real costs
+ * divided by the plan. `low` and `high` are the spread around that corrected number.
+ */
+export type Calibration = { middle: number; low: number; high: number };
+export const DEFAULT_CALIBRATION: Calibration = { middle: 1, low: 0.7, high: 1.6 };
+export const JOBS_NEEDED = 5;
 
-/** Learns from finished jobs. `ratios` are `actual / mid` for one model. */
+/** Learns from finished jobs. `ratios` are `actual / plan` for one model, never `actual / mid`: `mid` is corrected already. */
 export function calibrate(ratios: number[]): Calibration {
   if (ratios.length < JOBS_NEEDED) return DEFAULT_CALIBRATION;
   const sorted = ratios.toSorted((a, b) => a - b);
@@ -108,7 +111,8 @@ export function calibrate(ratios: number[]): Calibration {
     const below = sorted[Math.floor(at)]!;
     return below + (sorted[Math.ceil(at)]! - below) * (at % 1);
   };
-  return { low: percentile(0.2), high: percentile(0.8) };
+  const middle = percentile(0.5);
+  return { middle, low: percentile(0.2) / middle, high: percentile(0.8) / middle };
 }
 
 export type PricedModel = {
@@ -154,18 +158,25 @@ export function planCalls(items: BidItem[], model: PricedModel): PlannedCall[] {
   });
 }
 
-/** `low` to `high` is the likely cost. `limit` is the most the job can cost, and the price of the deal. */
-export type Quote = { low: Micros; mid: Micros; high: Micros; limit: Micros };
+/**
+ * `low` to `high` is the likely cost. `limit` is the most the job can cost, and the price of the deal.
+ * `plan` is what the formula says before anything learned is applied. Calibration compares with it.
+ */
+export type Quote = { low: Micros; mid: Micros; high: Micros; limit: Micros; plan: Micros };
 
 export function price(items: BidItem[], model: PricedModel, calibration: Calibration = DEFAULT_CALIBRATION): Quote {
-  const limitRatio = Math.max(calibration.high, MIN_LIMIT_RATIO);
+  // Recordings from before the middle was learned do not have it.
+  const { middle = 1, low, high } = calibration;
+  // The hold-back is not corrected. It is about the worst case, not about the likely one.
+  const limitRatio = Math.max(high, MIN_LIMIT_RATIO) * middle;
   let before: Picos = 0;
   let limit: Micros = 0;
   for (const call of planCalls(items, model)) {
     limit = Math.max(limit, scaleUp(picosToMicros(before), limitRatio) + picosToMicros(call.holdBack));
     before += call.cost;
   }
-  const mid = picosToMicros(before);
-  const high = scaleUp(mid, calibration.high);
-  return { low: scaleUp(mid, calibration.low), mid, high, limit: Math.max(limit, high) };
+  const plan = picosToMicros(before);
+  const mid = scaleUp(plan, middle);
+  const most = scaleUp(mid, high);
+  return { low: scaleUp(mid, low), mid, high: most, limit: Math.max(limit, most), plan };
 }

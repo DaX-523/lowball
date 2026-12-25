@@ -8,7 +8,7 @@ export type Play = {
   items: BidItem[];
   startBytes: number;
   calibration: Calibration;
-  /** How much dearer each call is than planned. */
+  /** How much dearer each call is than the corrected plan. */
   cost?: number;
   /** How much bigger the text added in each step is than planned. */
   growth?: number;
@@ -32,6 +32,8 @@ export function play({ prices, items, startBytes, calibration, cost = 1, growth 
   const needed = calls ?? plan.length;
   const meter = new DealMeter({ limit: quote.limit, prices, fixedBytes: FIXED, replyTokens: plannedReply(items) });
   const messages: ModelMessage[] = [sized(startBytes - FIXED, (content) => ({ role: 'user', content }))];
+  // If jobs cost less than the plan says, it is because the agent writes less.
+  const { middle } = calibration;
   let messageBefore: number | null = null;
   let cut = 0;
 
@@ -42,13 +44,14 @@ export function play({ prices, items, startBytes, calibration, cost = 1, growth 
     if (messageBefore === null && wrapUpIfLow(meter, messages, 'Finish the agreed items, core first, and start nothing else. Run the tests, then call finish.')) messageBefore = n;
     const allowance = meter.reserve(messages, 24_000, messageBefore === null);
     if (allowance === null) return { quote, meter, paused: n, messageBefore, cut, planned: plan.length };
-    if (allowance < step.outputTokens) cut++;
+    const outputTokens = Math.ceil(step.outputTokens * Math.min(1, middle));
+    if (allowance < outputTokens) cut++;
     meter.settle({
       inputTokens: Math.round(step.contextTokens + (growth - 1) * (n - 1) * 1_500),
       cachedTokens: 0,
-      outputTokens: step.outputTokens,
+      outputTokens,
       // Never more than was held back: a real call cannot be, short of a wrong token count.
-      cost: Math.min((step.cost * cost) / 1e12, meter.reserved / 1e6 || Infinity),
+      cost: Math.min((step.cost * middle * cost) / 1e12, meter.reserved / 1e6 || Infinity),
     });
     const id = `c${n}`;
     const reply: ModelMessage = { role: 'assistant', content: [{ type: 'tool-call', toolCallId: id, toolName: 'read_file', input: { path: 'a.js' } }] };

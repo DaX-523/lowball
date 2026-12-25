@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { picosToMicros, scaleUp } from '../money.ts';
-import { calibrate, DEFAULT_CALIBRATION, planCalls, price, ratesAt, readPrices } from '../pricing.ts';
+import { calibrate, DEFAULT_CALIBRATION, planCalls, price, ratesAt, readPrices, type Calibration } from '../pricing.ts';
 import { bidders, item, pricesOf, seeded } from './helpers.ts';
 
 const terra = pricesOf('openai/gpt-6.1-terra');
@@ -51,17 +51,33 @@ describe('a quote', () => {
       mid: 13_425,
       high: 21_480, // 13,425 * 1.6
       limit: 25_725, // 7,875 * 1.6 + 13,125
+      plan: 13_425,
     });
+  });
+
+  it('corrects the middle first, and then applies the range and the limit to the corrected number', () => {
+    const model = { prices: terra, startBytes: 8_000 };
+    const items = [item('core', 2, 600)];
+    // The same deal as above, for a model whose jobs cost 40% of the plan.
+    expect(price(items, model, { middle: 0.4, low: 0.8, high: 1.2 })).toEqual({
+      low: 4_296, // 5,370 * 0.8
+      mid: 5_370, // 13,425 * 0.4
+      high: 6_444, // 5,370 * 1.2
+      limit: 17_850, // 7,875 * 0.4 * 1.5 + 13,125. What is held back for a call is never corrected
+      plan: 13_425,
+    });
+    // Recordings from before this was learned have no middle.
+    expect(price(items, model, { low: 0.7, high: 1.6 } as Calibration)).toEqual(price(items, model));
   });
 
   it('keeps the limit multiplier at 1.5 or more, while the likely range uses the learned values', () => {
     const model = { prices: terra, startBytes: 24_000 };
     const items = [item('core', 8, 2_000)];
-    const learned = price(items, model, { low: 0.9, high: 1.1 });
-    const floor = price(items, model, { low: 0.9, high: 1.5 });
+    const learned = price(items, model, { middle: 1, low: 0.9, high: 1.1 });
+    const floor = price(items, model, { middle: 1, low: 0.9, high: 1.5 });
     expect(learned.high).toBe(scaleUp(learned.mid, 1.1));
     expect(learned.limit).toBe(floor.limit);
-    expect(price(items, model, { low: 0.9, high: 2 }).limit).toBeGreaterThan(floor.limit);
+    expect(price(items, model, { middle: 1, low: 0.9, high: 2 }).limit).toBeGreaterThan(floor.limit);
   });
 
   it('holds these rules for 3,000 random bids', () => {
@@ -69,7 +85,7 @@ describe('a quote', () => {
     for (let run = 0; run < 3_000; run++) {
       const { prices } = bidders[random(3)]!;
       const model = { prices, startBytes: 2_000 + random(200_000) };
-      const calibration = { low: 0.5 + random(50) / 100, high: 1 + random(150) / 100 };
+      const calibration = { middle: 0.2 + random(200) / 100, low: 0.5 + random(50) / 100, high: 1 + random(150) / 100 };
       const items = [item('core', 1 + random(12), 50 + random(20_000))];
       const quote = price(items, model, calibration);
       for (const amount of Object.values(quote)) expect(Number.isSafeInteger(amount)).toBe(true);
@@ -81,7 +97,9 @@ describe('a quote', () => {
       expect(price(structuredClone(items), model, calibration)).toEqual(quote);
       // More work never costs less, so removing an item can only lower the price.
       const more = price([...items, item('docs', 1 + random(5), 50 + random(3_000))], model, calibration);
-      for (const key of ['low', 'mid', 'high', 'limit'] as const) expect(more[key]).toBeGreaterThan(quote[key]);
+      for (const key of ['low', 'mid', 'high', 'plan'] as const) expect(more[key]).toBeGreaterThan(quote[key]);
+      // For small work after a long first message, the limit can be what the first call holds back. More work is then not dearer.
+      expect(more.limit).toBeGreaterThanOrEqual(quote.limit);
     }
   });
 
@@ -94,10 +112,25 @@ describe('a quote', () => {
 });
 
 describe('calibration', () => {
-  it('waits for 5 jobs, then uses the 20th and 80th percentile', () => {
+  it('waits for 5 jobs, then learns the middle, and the 20th and 80th percentile around it', () => {
     expect(calibrate([1, 1, 1, 1])).toEqual(DEFAULT_CALIBRATION);
-    expect(calibrate([1.4, 0.8, 1.0, 0.6, 1.2, 1.6])).toEqual({ low: 0.8, high: 1.4 });
-    const { low, high } = calibrate([1, 2, 3, 4, 5, 6]);
-    expect([low, high]).toEqual([2, 5]);
+    expect(calibrate([1.4, 0.8, 1.0, 0.6, 1.2, 1.6])).toEqual({ middle: 1.1, low: 0.8 / 1.1, high: 1.4 / 1.1 });
+    const { middle, low, high } = calibrate([6, 2, 3, 4, 5, 1, 8]);
+    expect(middle).toBe(4);
+    expect([low, high].map((ratio) => ratio.toFixed(3))).toEqual(['0.550', '1.450']);
+  });
+
+  it('brings a wrong plan back to the real cost', () => {
+    const items = [item('core', 8, 2_000)];
+    const model = { prices: terra, startBytes: 24_000 };
+    const { plan } = price(items, model);
+    const costs = [0.22, 0.2, 0.25, 0.3, 0.24, 0.27].map((ratio) => plan * ratio);
+    const quote = price(items, model, calibrate(costs.map((cost) => cost / plan)));
+    expect(quote.plan).toBe(plan);
+    expect(Math.abs(quote.mid / plan - 0.245)).toBeLessThan(0.001);
+    // Four of these six are between the 20th and the 80th percentile. Ratios have three decimals, so the edges are not exact.
+    expect(costs.filter((cost) => cost >= quote.low * 0.99 && cost <= quote.high * 1.01).length).toBe(4);
+    // The limit comes down with it.
+    expect(quote.limit).toBeLessThan(price(items, model).limit / 2);
   });
 });

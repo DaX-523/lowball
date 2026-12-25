@@ -11,8 +11,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { answer, choicesFor, type Choice, type PricedBid } from '../packages/core/haggle.ts';
 import { parseAmount, showExact, type Micros } from '../packages/core/money.ts';
-import { DEFAULT_CALIBRATION } from '../packages/core/pricing.ts';
 import models from '../models.json' with { type: 'json' };
+import { startCalibration } from '../packages/server/calibration.ts';
 import { collectBids, plannedBidCost, QUOTE_LIMIT } from '../packages/server/bids.ts';
 import type { LoopEvent } from '../packages/server/agent/loop.ts';
 import { firstMessage, makeDeal, prepareJob, reopenJob, undoJob, workOnDeal, type Deal, type JobResult, type Pause, type Prepared, type Progress } from '../packages/server/jobs.ts';
@@ -265,7 +265,7 @@ async function quoteTask(context: Context, task: Task): Promise<TaskQuote> {
       const { bids, failed, spent } = await collectBids({
         job: task.job, brief: quote.brief!, task: quote.message, testCommand: task.test, bidders: missing(), connection, retryDelayMs,
         // The same rules for every quote, so the order of the tasks does not matter.
-        calibrationFor: () => DEFAULT_CALIBRATION, limit: QUOTE_LIMIT - quote.spent, onEvent: ({ model }, event) => keep(model, event),
+        calibrationFor: startCalibration, limit: QUOTE_LIMIT - quote.spent, onEvent: ({ model }, event) => keep(model, event),
       });
       quote.spent += spent;
       quote.bids.push(...bids);

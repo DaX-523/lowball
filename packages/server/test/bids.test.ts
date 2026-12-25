@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_CALIBRATION, price } from '@lowball/core/pricing.ts';
 import { answer as haggle, choicesFor } from '@lowball/core/haggle.ts';
 import { Bid, collectBids, MAX_BID_STEPS, plannedBidCost, QUOTE_LIMIT, readBid } from '../bids.ts';
-import { loadCalibration, saveRatio } from '../calibration.ts';
+import { FORMULA, loadCalibration, saveRatio, startCalibration } from '../calibration.ts';
 import { lineUp } from '../models.ts';
 import type { Recorded } from '../openrouter.ts';
 import { readBrief, scout, type Brief } from '../scout.ts';
@@ -198,15 +198,21 @@ describe('calibration', () => {
     expect((await loadCalibration(home))(middle)).toEqual(DEFAULT_CALIBRATION);
     await saveRatio(middle, 120, 100, home);
     const calibrationFor = await loadCalibration(home);
+    expect(calibrationFor(middle).middle).toBeCloseTo(1);
     expect(calibrationFor(middle).low).toBeCloseTo(0.88);
     expect(calibrationFor(middle).high).toBeCloseTo(1.12);
     // A dev job is saved under the free model's id, so the paid model learns nothing from it.
-    expect(calibrationFor('openai/gpt-6.1-terra')).toEqual(DEFAULT_CALIBRATION);
+    expect(calibrationFor('openai/gpt-6.1-terra')).toEqual(startCalibration('openai/gpt-6.1-terra'));
   });
 
-  it('survives a broken file', async () => {
+  it('survives a broken file, and forgets what it learned about another formula', async () => {
     const home = tempDir();
-    fs.writeFileSync(path.join(home, 'calibration.json'), '{"x": [');
-    expect((await loadCalibration(home))('x')).toEqual(DEFAULT_CALIBRATION);
+    const ratios = { x: [2, 2, 2, 2, 2] };
+    for (const text of ['{"x": [', JSON.stringify(ratios), JSON.stringify({ formula: FORMULA - 1, ratios })]) {
+      fs.writeFileSync(path.join(home, 'calibration.json'), text);
+      expect((await loadCalibration(home))('x')).toEqual(DEFAULT_CALIBRATION);
+    }
+    fs.writeFileSync(path.join(home, 'calibration.json'), JSON.stringify({ formula: FORMULA, ratios }));
+    expect((await loadCalibration(home))('x').middle).toBe(2);
   });
 });

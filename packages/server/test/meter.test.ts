@@ -168,13 +168,14 @@ it('never passes the limit, over 1,000 random runs with failed calls and missing
 });
 
 describe.each(bidders)('deals of 2 to 25 steps on $name', ({ prices }) => {
-  const learned = { low: 0.9, high: 1.1 };
-  const deals = [DEFAULT_CALIBRATION, learned].flatMap((calibration) =>
+  // A narrow range, and jobs that cost a quarter or twice of what the plan says.
+  const learned = [{ middle: 1, low: 0.9, high: 1.1 }, { middle: 0.25, low: 0.8, high: 1.2 }, { middle: 2, low: 0.7, high: 1.8 }];
+  const deals = [DEFAULT_CALIBRATION, ...learned].flatMap((calibration) =>
     [12_000, 24_000, 60_000, 120_000].flatMap((startBytes) =>
       [100, 2_000, 18_000].flatMap((output) =>
         Array.from({ length: 24 }, (_, index) => ({ prices, calibration, startBytes, items: [item('core', index + 2, output)] })))));
   const label = (deal: (typeof deals)[number]) =>
-    `${deal.items[0]!.steps} steps, ${deal.startBytes} bytes, ${deal.items[0]!.outputTokens} output, high ${deal.calibration.high}`;
+    `${deal.items[0]!.steps} steps, ${deal.startBytes} bytes, ${deal.items[0]!.outputTokens} output, middle ${deal.calibration.middle}, high ${deal.calibration.high}`;
 
   const perStep = (deal: (typeof deals)[number]) => deal.items[0]!.outputTokens / deal.items[0]!.steps;
 
@@ -193,8 +194,9 @@ describe.each(bidders)('deals of 2 to 25 steps on $name', ({ prices }) => {
       const { paused, cut } = play({ ...deal, cost: 1.25 });
       expect(paused, label(deal)).toBeNull();
       if (perStep(deal) <= 800) expect(cut, label(deal)).toBe(0);
-      // The same, but because the text is 25% longer than planned.
-      expect(play({ ...deal, cost: 1.25, growth: 1.25 }), label(deal)).toMatchObject({ paused: null });
+      // The same, but because the text is 25% longer than planned. What is held back grows with the text,
+      // so this cannot hold when the plan was corrected far down.
+      if (deal.calibration.middle >= 1) expect(play({ ...deal, cost: 1.25, growth: 1.25 }), label(deal)).toMatchObject({ paused: null });
     }
   });
 

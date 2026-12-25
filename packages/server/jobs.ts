@@ -291,7 +291,7 @@ export async function workOnDeal({ docker, image, ws }: Prepared, deal: Deal, op
         });
     const { patch, files } = await diffWorkspace(ws);
     // Only a finished job says something about quotes. One that stopped early did less than was planned.
-    if (end.status === 'finished' && deal.quote) await saveRatio(deal.model, meter.spent, deal.quote.mid, options.home);
+    if (end.status === 'finished' && deal.quote) await saveRatio(deal.model, meter.spent, deal.quote.plan, options.home);
     return {
       ws, end, steps, before, after, verdict: judge(before, after), patch, files,
       spent: meter.spent, limit: meter.limit, misses: meter.misses, tools: used, calls,

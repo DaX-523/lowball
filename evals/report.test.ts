@@ -8,7 +8,7 @@ import { ResultsFile, type EvalRun, type Results, type TaskQuote } from './resul
 
 const entry = (kind: Kind, status = 'done') => ({ title: `The ${kind} part`, kind, status });
 const run = (change: Partial<EvalRun> = {}): EvalRun => ({
-  model: 'terra', name: 'Terra', items: [entry('core'), entry('tests')], dropped: [], quote: { low: 70, mid: 100, high: 160, limit: 200 }, spent: 90, steps: 5,
+  model: 'terra', name: 'Terra', items: [entry('core'), entry('tests')], dropped: [], quote: { low: 70, mid: 100, high: 160, limit: 200, plan: 100 }, spent: 90, steps: 5,
   prices: { input: 1, output: 5, raised: [] } as unknown as EvalRun['prices'], endedEarly: null, wrapUp: false, misses: 0, own: { before: false, after: true }, hidden: { passed: 4, total: 4, failed: [] }, passed: true,
   tools: {}, seconds: 1, patch: '', ...change,
 });
@@ -21,7 +21,7 @@ const results = (change: Partial<Results> = {}): Results => ({
   quotes: { one: quote, two: quote },
   runs: {
     'one full': run({ spent: 150 }),
-    'one haggled': run({ ...bad, items: [entry('core', 'not_reported')], dropped: [entry('tests')], quote: { low: 35, mid: 50, high: 80, limit: 100 }, spent: 100, wrapUp: true, endedEarly: 'The next call could cross the limit.' }),
+    'one haggled': run({ ...bad, items: [entry('core', 'not_reported')], dropped: [entry('tests')], quote: { low: 35, mid: 50, high: 80, limit: 100, plan: 50 }, spent: 100, wrapUp: true, endedEarly: 'The next call could cross the limit.' }),
     'one cheapest': run({ name: 'Flash', model: 'flash', spent: 50, items: [entry('core'), entry('tests', 'not_done')] }),
     'two full': run({ spent: 80 }),
     'two haggled': run({ spent: 80, sameAsFull: true }),

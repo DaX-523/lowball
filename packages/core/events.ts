@@ -13,7 +13,7 @@ export type JobState = z.output<typeof JobState>;
 const amount = z.number().int();
 const Kind = z.enum(['core', 'tests', 'docs', 'cleanup']);
 const BidItem = z.object({ id: z.string(), title: z.string(), kind: Kind, steps: z.number(), outputTokens: z.number() });
-const Quote = z.object({ low: amount, mid: amount, high: amount, limit: amount });
+const Quote = z.object({ low: amount, mid: amount, high: amount, limit: amount, plan: amount });
 const Choice = z.object({ model: z.string(), name: z.string(), items: z.array(BidItem), removed: z.array(BidItem), quote: Quote });
 
 const Rates = z.object({ input: amount, output: amount, cacheRead: amount.nullable(), cacheWrite: amount.nullable() });
@@ -76,7 +76,7 @@ export const JobEvent = z.discriminatedUnion('type', [
     model: z.string(), name: z.string(), voice: z.enum(['brisk', 'plain', 'careful'] satisfies Voice[]),
     approach: z.string(), risk: z.enum(['low', 'medium', 'high']), items: z.array(BidItem),
     low: amount, mid: amount, high: amount, limit: amount,
-    prices: Prices, startBytes: z.number(), calibration: z.object({ low: z.number(), high: z.number() }),
+    prices: Prices, startBytes: z.number(), calibration: z.object({ middle: z.number(), low: z.number(), high: z.number() }),
   }),
   on('no_bid', { name: z.string(), why: z.string() }),
   /** What scouting and bids have cost so far. */
