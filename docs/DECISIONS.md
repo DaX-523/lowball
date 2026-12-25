@@ -33,7 +33,7 @@ Choices that the spec left open and that were made without asking. Newest part l
 
 ## Milestone 4: evals
 
-The owner decided on 25 Dec 2026: "Half" becomes "Haggled", the middle bidder gets its own lowest price, and the limit is $5 for everything together.
+The owner decided on 25 Dec 2026: "Half" becomes "Haggled", the middle bidder gets its own lowest price, and the limit is $5 for everything together. Also: the full result may count for both modes when nothing was dropped, new jobs always load the price list, the README compares Full and Haggled once more on only the tasks where something was dropped, and every result keeps the prices it was made with.
 
 | Decision | Why | What the other way would be |
 |---|---|---|

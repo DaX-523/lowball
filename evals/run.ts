@@ -216,7 +216,7 @@ const isBusy = (end: { status: string; reason?: string }): end is { status: 'pau
  */
 async function quoteTask(context: Context, task: Task): Promise<TaskQuote> {
   const { results, save, budget, lineup, connection, home, retryDelayMs, signal, say } = context;
-  const quote = results.quotes[task.id] ??= { brief: null, message: null, scouted: false, bids: [], noBid: [], spent: 0 };
+  const quote = results.quotes[task.id] ??= { scout: null, brief: null, message: null, scouted: false, bids: [], noBid: [], spent: 0 };
   const missing = () => lineup.bidders.filter(({ model }) => ![...quote.bids, ...quote.noBid].some((entry) => entry.model === model));
   if (quote.scouted && (!quote.message || missing().length === 0)) return quote;
 
@@ -259,6 +259,7 @@ async function quoteTask(context: Context, task: Task): Promise<TaskQuote> {
     try {
       const sandbox = await Sandbox.start(docker, image, ws);
       try {
+        quote.scout = { model: lineup.scout.model, prices: lineup.scout.prices };
         let resume: ScoutResult['result'] | undefined;
         for (let tries = 0; ; tries++) {
           const { result, spent } = await scout({
@@ -396,7 +397,7 @@ async function judge(task: Task, { docker, image, ws }: Prepared, choice: Choice
     model: choice.model, name: choice.name,
     items: choice.items.map(({ title, kind }, index) => ({ title, kind, status: receipt.items[index]!.status })),
     dropped: choice.removed.map(({ title, kind }) => ({ title, kind })),
-    quote: choice.quote, spent: result.spent, steps: result.steps, endedEarly: receipt.endedEarly, wrapUp, misses: result.misses.length,
+    quote: choice.quote, prices: deal.prices, spent: result.spent, steps: result.steps, endedEarly: receipt.endedEarly, wrapUp, misses: result.misses.length,
     own: { before: result.before?.passed ?? null, after: result.after?.passed ?? null },
     hidden, passed: hidden.total > 0 && hidden.failed.length === 0,
     tools: result.tools, seconds: 0, patch: result.patch,

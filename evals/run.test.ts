@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { choicesFor } from '../packages/core/haggle.ts';
 import type { Kind } from '../packages/core/pricing.ts';
-import { bidFrom, item } from '../packages/core/test/helpers.ts';
+import { bidFrom, item, pricesOf } from '../packages/core/test/helpers.ts';
 import models from '../models.json' with { type: 'json' };
 import { tempDir } from '../packages/server/test/helpers.ts';
 import { answer, modelList } from '../packages/server/test/replay.ts';
@@ -89,6 +89,10 @@ describe.concurrent('the evals', () => {
     expect(haggled.quote.limit).toBeLessThan(full.quote.limit);
     expect(full.hidden.failed).toEqual([]);
     expect(cheapest.hidden.failed.length).toBeGreaterThan(0);
+    // The prices of the deal are the prices of the bid, and the most a provider may charge.
+    for (const run of [full, haggled, cheapest]) expect(run.prices).toEqual(pricesOf(run.model));
+    expect(all.quotes[BUG]!.scout).toEqual({ model: models.scout.model, prices: pricesOf(models.scout.model) });
+    for (const bid of all.quotes[BUG]!.bids) expect(bid.prices).toEqual(pricesOf(bid.model));
     expect(full.patch).toContain('src/cache.ts');
     expect(full.patch).not.toContain('lowball_hidden');
     expect(full).toMatchObject({ steps: 2, endedEarly: null, wrapUp: false, misses: 0, own: { after: true }, items: [{ kind: 'core', status: 'done' }, { kind: 'tests', status: 'done' }] });

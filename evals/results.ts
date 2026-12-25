@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { PricedBid } from '../packages/core/haggle.ts';
 import type { Micros } from '../packages/core/money.ts';
-import type { Kind, Quote } from '../packages/core/pricing.ts';
+import type { Kind, ModelPrices, Quote } from '../packages/core/pricing.ts';
 import type { Brief } from '../packages/server/scout.ts';
 
 export const RESULTS_DIR = path.join(import.meta.dirname, 'results');
@@ -15,6 +15,8 @@ export type Mode = (typeof MODES)[number];
 
 /** Scouting and bids for one task. All three modes use the same ones. */
 export type TaskQuote = {
+  /** Who scouted, at which prices. Each bid has its own prices in it. */
+  scout: { model: string; prices: ModelPrices } | null;
   brief: Brief | null;
   /** The agent's first message. null when the scout sent no brief. */
   message: string | null;
@@ -33,6 +35,8 @@ export type EvalRun = {
   items: Array<{ title: string; kind: Kind; status: string }>;
   dropped: Array<{ title: string; kind: Kind }>;
   quote: Quote;
+  /** What the deal was priced with, and the most that a provider could charge. Trillionths of a dollar per token. */
+  prices: ModelPrices;
   spent: Micros;
   steps: number;
   /** null: the agent called finish. Otherwise why it ended early. */

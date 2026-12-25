@@ -9,11 +9,11 @@ import { ResultsFile, type EvalRun, type Results, type TaskQuote } from './resul
 const entry = (kind: Kind, status = 'done') => ({ title: `The ${kind} part`, kind, status });
 const run = (change: Partial<EvalRun> = {}): EvalRun => ({
   model: 'terra', name: 'Terra', items: [entry('core'), entry('tests')], dropped: [], quote: { low: 70, mid: 100, high: 160, limit: 200 }, spent: 90, steps: 5,
-  endedEarly: null, wrapUp: false, misses: 0, own: { before: false, after: true }, hidden: { passed: 4, total: 4, failed: [] }, passed: true,
+  prices: { input: 1, output: 5, raised: [] } as unknown as EvalRun['prices'], endedEarly: null, wrapUp: false, misses: 0, own: { before: false, after: true }, hidden: { passed: 4, total: 4, failed: [] }, passed: true,
   tools: {}, seconds: 1, patch: '', ...change,
 });
 const bad = { hidden: { passed: 1, total: 4, failed: ['a', 'b', 'c'] }, passed: false };
-const quote: TaskQuote = { brief: null, message: '', scouted: true, bids: [], noBid: [], spent: 10_000 };
+const quote: TaskQuote = { scout: null, brief: null, message: '', scouted: true, bids: [], noBid: [], spent: 10_000 };
 
 /** Two tasks. On the second one there was nothing to drop. */
 const results = (change: Partial<Results> = {}): Results => ({
@@ -50,7 +50,17 @@ describe('the report', () => {
   });
 
   it('says what haggling dropped, and where there was nothing to drop', () => {
-    expect(reportHaggling(results())).toEqual({ dropped: { core: 0, tests: 1, docs: 0, cleanup: 0 }, nothing: 1, limits: { full: 400, haggled: 300 } });
+    // Only task one counts in the comparison. On task two both modes are the same deal.
+    expect(reportHaggling(results())).toEqual({
+      dropped: { core: 0, tests: 1, docs: 0, cleanup: 0 }, nothing: 1, tasks: 1,
+      full: { passed: 1, total: 10_150, work: 150, limits: 200 }, haggled: { passed: 0, total: 10_100, work: 100, limits: 100 },
+    });
+    const text = markdown(results(), 'run-1.json');
+    expect(text).toContain('**Full against Haggled, only on the 1 task where something was dropped**\n\n|  | Full | Haggled |\n| --- | --- | --- |\n| **Tasks passed** | **1 of 1** | **0 of 1** |');
+    expect(text).toContain('| Cost per passed task | $0.0102 | none passed |');
+    const same = results({ tasks: ['two'] });
+    expect(reportHaggling(same).tasks).toBe(0);
+    expect(markdown(same, 'run-1.json')).not.toContain('Full against Haggled');
   });
 
   it('shows failed tasks, and where the numbers come from', () => {

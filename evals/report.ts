@@ -80,18 +80,27 @@ export function reportModels(results: Results): ModelReport[] {
   }));
 }
 
-export type HaggleReport = { dropped: Record<Kind, number>; nothing: number; limits: { full: Micros; haggled: Micros } };
+/** The tasks where haggling dropped something, in both modes. On the others both are the same deal. */
+export type HaggleReport = { dropped: Record<Kind, number>; nothing: number; tasks: number; full: Side; haggled: Side };
+/** `total` is scouting, bids and work, as in the first table. */
+export type Side = { passed: number; total: Micros; work: Micros; limits: Micros };
 
 export function reportHaggling(results: Results): HaggleReport {
   const pairs = results.tasks.flatMap((task) => {
     const [full, haggled] = [results.runs[runKey(task, 'full')], results.runs[runKey(task, 'haggled')]];
-    return isDeal(full) && isDeal(haggled) ? [{ full, haggled }] : [];
+    return isDeal(full) && isDeal(haggled) ? [{ full, haggled, quotes: results.quotes[task]!.spent }] : [];
   });
+  const changed = pairs.filter(({ haggled }) => !haggled.sameAsFull);
+  const quotes = changed.reduce((sum, pair) => sum + pair.quotes, 0);
+  const side = (runs: EvalRun[]): Side => {
+    const work = runs.reduce((sum, run) => sum + run.spent, 0);
+    return { passed: runs.filter((run) => run.passed).length, total: quotes + work, work, limits: runs.reduce((sum, run) => sum + run.quote.limit, 0) };
+  };
   const dropped: Record<Kind, number> = { core: 0, tests: 0, docs: 0, cleanup: 0 };
-  for (const { haggled } of pairs) if (!haggled.sameAsFull) for (const { kind } of haggled.dropped) dropped[kind]++;
+  for (const { haggled } of changed) for (const { kind } of haggled.dropped) dropped[kind]++;
   return {
-    dropped, nothing: pairs.filter(({ haggled }) => haggled.sameAsFull).length,
-    limits: { full: pairs.reduce((sum, { full }) => sum + full.quote.limit, 0), haggled: pairs.reduce((sum, { haggled }) => sum + haggled.quote.limit, 0) },
+    dropped, nothing: pairs.length - changed.length, tasks: changed.length,
+    full: side(changed.map(({ full }) => full)), haggled: side(changed.map(({ haggled }) => haggled)),
   };
 }
 
@@ -147,7 +156,8 @@ export function markdown(results: Results, file: string): string {
     '',
     `The cost of a task is scouting, bids and work. Scouting and bids are ${showExact(Math.ceil(quotes / count))} of it on average. All three modes used the same bids, so that part was paid once.`,
     '',
-    `**What haggling dropped:** ${dropped.length > 0 ? dropped.join(', ') : 'nothing'}. On ${plural(haggling.nothing, 'task')} there was nothing to drop, so the result of the full deal counts there too. The limits of the haggled deals add up to ${showExact(haggling.limits.haggled)}, and those of the full deals to ${showExact(haggling.limits.full)}.`,
+    `**What haggling dropped:** ${dropped.length > 0 ? dropped.join(', ') : 'nothing'}. On ${plural(haggling.nothing, 'task')} there was nothing to drop, so the result of the full deal counts there too.`,
+    ...compare(haggling),
     '',
     '**Quote against real cost**',
     '',
@@ -158,8 +168,27 @@ export function markdown(results: Results, file: string): string {
     `**Tasks that failed in at least one mode:** ${failed.length === 0 ? 'none.' : `${failed.length} of ${count}.`}`,
     ...(failed.length > 0 ? ['', row('Task', ...MODES.map((mode) => TITLES[mode])), row('---', '---', '---', '---'), ...failed.map((task) => row(`[${task}](evals/tasks/${task}/task.md)`, ...MODES.map((mode) => outcome(task, mode))))] : []),
     '',
-    `Made from [${file}](evals/results/${file}), run on ${results.startedAt.slice(0, 10)} with the code of commit \`${results.commit}\`. Our meter counted ${showExact(paidFor(results))}${before !== null && after !== null ? `, and OpenRouter charged ${showExact(Math.round((after - before) * 1_000_000))}` : ''}.`,
+    `Made from [${file}](evals/results/${file}), run on ${results.startedAt.slice(0, 10)} with the code of commit \`${results.commit}\`. The prices of every deal are in that file. Our meter counted ${showExact(paidFor(results))}${before !== null && after !== null ? `, and OpenRouter charged ${showExact(Math.round((after - before) * 1_000_000))}` : ''}.`,
   ].join('\n');
+}
+
+/** Full against Haggled where they are different deals. */
+function compare({ tasks, full, haggled }: HaggleReport): string[] {
+  if (tasks === 0) return [];
+  const both = (label: string, value: (side: Side) => string) => row(label, value(full), value(haggled));
+  const each = (amount: Micros) => showExact(Math.ceil(amount / tasks));
+  return [
+    '',
+    `**Full against Haggled, only on the ${plural(tasks, 'task')} where something was dropped**`,
+    '',
+    row('', 'Full', 'Haggled'),
+    row('---', '---', '---'),
+    both('**Tasks passed**', ({ passed }) => `**${passed} of ${tasks}**`),
+    both('Cost per task', ({ total }) => each(total)),
+    both('… of that, the work', ({ work }) => each(work)),
+    both('Cost per passed task', ({ total, passed }) => (passed === 0 ? 'none passed' : showExact(Math.ceil(total / passed)))),
+    both('Limit per task', ({ limits }) => each(limits)),
+  ];
 }
 
 export const NOTHING_YET = 'There are no results yet. A full run needs credit on OpenRouter, and this table is only ever made from a results file of paid models.';
