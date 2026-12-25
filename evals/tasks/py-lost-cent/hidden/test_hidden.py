@@ -29,6 +29,11 @@ def test_the_cent_goes_to_who_lost_the_most():
     assert split(Decimal("1.00"), [5, 1]) == money("0.83", "0.17")
 
 
+def test_the_first_one_gets_the_cent_when_all_lost_the_same():
+    # Exact shares: 4.4333..., 2.5333... and 0.6333...
+    assert split(Decimal("7.60"), [7, 4, 1]) == money("4.44", "2.53", "0.63")
+
+
 def test_weight_zero_pays_nothing():
     assert split(Decimal("100.00"), [0, 1, 1, 1]) == money("0.00", "33.34", "33.33", "33.33")
 

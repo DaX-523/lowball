@@ -25,7 +25,8 @@ test('money.ts works out tax', async () => {
 
 test('the three files use it and have no copy left', () => {
   for (const name of ['invoice', 'receipt', 'refund']) {
-    const code = readFileSync(path.join(import.meta.dirname, `../src/${name}.ts`), 'utf8');
+    const file = readFileSync(path.join(import.meta.dirname, `../src/${name}.ts`), 'utf8');
+    const code = file.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ''); // Comments may show amounts.
     assert.match(code, /from '\.\/money(\.ts)?'|from "\.\/money(\.ts)?"/, name);
     assert.doesNotMatch(code, /toFixed|Math\.round|toLocaleString|Intl\.|€/, name);
   }
@@ -37,6 +38,12 @@ test('invoices are the same as before', () => {
     'Bolt: €0.33\nNut: €0.33\nGift: €0.00\nNet: €0.66\nTax 19%: €0.13\nTotal: €0.79',
   );
   assert.equal(invoice([{ name: 'Ship', cents: 250_000_000 }], 'USD', 0), 'Ship: $2,500,000.00\nNet: $2,500,000.00\nTax 0%: $0.00\nTotal: $2,500,000.00');
+});
+
+test('amounts below zero are the same as before, also where the copies differ', () => {
+  const lines = [{ name: 'Desk', cents: 100_000 }, { name: 'Voucher', cents: -250_000 }];
+  assert.equal(invoice(lines, 'EUR', 10), 'Desk: €1,000.00\nVoucher: €-2,500.00\nNet: €-1,500.00\nTax 10%: €-150.00\nTotal: €-1,650.00');
+  assert.equal(receipt(lines, 'USD', 10), 'Desk $1,100.00\nVoucher $-2,750.00\nPaid $-1,650.00');
 });
 
 test('receipts are the same as before', () => {

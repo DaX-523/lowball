@@ -25,7 +25,7 @@ import { defaultHome } from '../packages/server/workspace.ts';
 import { README, writeReadme } from './report.ts';
 import {
   Budget, codeNow, isComplete, isDeal, loadResults, MODES, nextFile, paidFor, RESULTS_DIR, ResultsFile, runKey,
-  type EvalRun, type Mode, type NoDeal, type OpenRun, type TaskQuote,
+  type EvalRun, type Mode, type NoDeal, type OpenRun, type Results, type TaskQuote,
 } from './results.ts';
 import { loadTasks, makeTaskRepo, runHidden, type Task } from './tasks.ts';
 
@@ -119,6 +119,8 @@ const bidderFor = (lineup: Lineup, place: number): Bidder => {
   return bidder;
 };
 
+const isUnused = (data: Results) => paidFor(data) === 0 && Object.keys(data.runs).length === 0;
+
 /** Carries on with the newest results, if they belong to the same code and tasks. */
 async function openResults({ dev, only, again, resultsDir, connection, say, code = codeNow() }: EvalOptions, saved: ResultsFile[], tasks: Task[]) {
   if (!dev && !code.clean) throw new Error('Commit the code and the tasks first. Otherwise nobody can tell what the results belong to.');
@@ -129,12 +131,13 @@ async function openResults({ dev, only, again, resultsDir, connection, say, code
     say(`Carrying on with ${path.basename(last.file)}: ${Object.keys(last.data.runs).length} of ${ids.length * MODES.length} runs are done.`);
     return { data: last.data, save: () => last.save() };
   }
-  if (last && !dev && !again) {
+  if (last && !dev && !again && !isUnused(last.data)) {
     throw new Error(`The code or the tasks have changed since ${path.basename(last.file)}. Results of two versions cannot be mixed. To run everything again, say why: npm run evals -- --again "<reason>"`);
   }
-  const fresh = new ResultsFile(nextFile(resultsDir, dev), {
+  // A start that was refused before anything was paid leaves nothing to keep.
+  const fresh = new ResultsFile(last && isUnused(last.data) ? last.file : nextFile(resultsDir, dev), {
     dev, startedAt: new Date().toISOString(), finishedAt: null, code: code.code, commit: code.commit, tasks: ids,
-    replaces: last && again ? { file: path.basename(last.file), why: again } : null,
+    replaces: last && again && !isUnused(last.data) ? { file: path.basename(last.file), why: again } : null,
     quotes: {}, runs: {}, open: {}, lost: 0, usage: { before: await keyUsage(connection), after: null },
   });
   fresh.save();
@@ -234,11 +237,12 @@ async function quoteTask(context: Context, task: Task): Promise<TaskQuote> {
       quote.bids.push(...bids);
       const patient = tries < PATIENCE && !signal.aborted;
       const needed = [context.middle.model, context.cheap.model];
-      // No mode needs the strong bidder, so the job does not wait for it for ever.
-      const later = failed.filter((entry) => entry.busy && (needed.includes(entry.model) || (patient && !entry.stuck)));
+      const stuck = failed.find((entry) => entry.busy && needed.includes(entry.model) && (entry.stuck || !patient));
+      // No mode needs the strong bidder, so the job does not wait for it for ever. But if the whole
+      // run stops here, it is asked again next time like the others.
+      const later = failed.filter((entry) => entry.busy && (stuck || needed.includes(entry.model) || (patient && !entry.stuck)));
       quote.noBid.push(...failed.filter((entry) => !later.includes(entry)).map(({ model, name, why }) => ({ model, name, why })));
       save();
-      const stuck = later.find((entry) => entry.stuck || !patient);
       if (stuck) throw new Stop(`${stuck.name}: ${stuck.why}`);
       if (later.length > 0) await wait(tries);
     }

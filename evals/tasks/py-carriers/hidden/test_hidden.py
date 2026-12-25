@@ -45,7 +45,8 @@ def test_each_carrier_is_one_object():
 
 def test_shipping_names_no_carrier():
     code = Path(shipping.__file__).read_text()
-    assert not re.search(r"post|speedy|bike", code, re.IGNORECASE)
+    # Whole words, so that "postage" is fine.
+    assert not re.search(r"\b(post|speedy|bike)(_?carrier)?\b", code, re.IGNORECASE)
 
 
 def test_costs_are_the_same():
@@ -79,4 +80,4 @@ def test_errors_are_the_same():
         with pytest.raises(ValueError, match="^Unknown carrier: Owl$"):
             call()
     with pytest.raises(ValueError, match="^A parcel must weigh something$"):
-        shipping.cost("Owl", 0, "DE")
+        shipping.cost("post", 0, "DE")

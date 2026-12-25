@@ -395,13 +395,15 @@ Every screen needs an empty, loading and error state. It must work at 390 px wid
 
 `npm run evals:check` proves that each task fails before the reference fix and passes after it. Run it before spending any money.
 
-`npm run evals` runs three modes:
+`npm run evals` asks for bids once for each task, and runs three modes with these same bids:
 
 1. **Full:** the middle bidder at its asking price
-2. **Half:** an offer of half that price, then whatever deal comes back
+2. **Haggled:** the middle bidder again, at its own lowest price, so the job stays with it. Report what was dropped, and how many tasks had nothing to drop. Then the deal is the same as in Full, so it is not paid for again
 3. **Cheapest:** the cheap bidder at its asking price
 
-Report for each mode: tasks passed, average cost per task, cost per passed task, times the limit was crossed (must be 0), reserve misses, and the middle gap between quote and actual cost. Also report how often the wrap-up message came, and in how many of those jobs an agreed item was skipped after it. Next to it, show the share of skipped items in jobs without the message. This shows if the message really does no harm. An item counts as skipped if the agent's status for it is not `done`, or if the job ended without `finish`. Stop at `EVAL_LIMIT_USD`, 10 by default. Save results as JSON and write the README table from that file. Show failed tasks too.
+Report for each mode: tasks passed, average cost per task, cost per passed task, times the limit was crossed (must be 0), reserve misses, and the middle gap between quote and actual cost. Also report how often the wrap-up message came, and in how many of those jobs an agreed item was skipped after it. Next to it, show the share of skipped items in jobs without the message. This shows if the message really does no harm. An item counts as skipped if the agent's status for it is not `done`, or if the job ended without `finish`. Report quote against real cost for each model too, and show failed tasks.
+
+Stop at `EVAL_LIMIT_USD`, 5 by default, for everything together. Three pilot tasks go first. Work out from them what all 20 will cost, and go on only if the total stays under the limit. Save each result as it finishes, so a 402 or a crash can carry on without paying twice. Save results as JSON and write the README table from that file. Do not mix results of two versions of the code: after a bug fix all 20 run again, and the README says why. Do not change prompts or tasks to get a better score.
 
 ## 13. Milestones
 

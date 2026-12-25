@@ -187,3 +187,48 @@ npm run recorded -- --heavy  the same, with longer replies, so a deal reaches it
 - All events of a job are sent again after a reload. A long job has a few hundred, so this is fast enough.
 - The rupee rate is typed in by the user, 93 to begin with. It is not loaded from anywhere.
 - The browser tests need Chrome and Docker.
+
+---
+
+## Milestone 4: evals
+
+**Not finished: no eval has run with a paid model yet.** On 25 Dec 2026 OpenRouter refused paid calls, because the account had no credit. Everything here was tested with a stand-in for OpenRouter that charges for each call.
+
+### What was built
+
+| File | What it does |
+|---|---|
+| `evals/tasks/` | 20 tasks: a small repo, the job, a reference fix and hidden tests |
+| `evals/check.ts` | Proves without a model that each task fails before its fix and passes after it |
+| `evals/run.ts` | Bids once for each task, three modes, a pilot, and a limit for everything |
+| `evals/results.ts` | The results file, what was paid, and the budget |
+| `evals/report.ts` | Works out the numbers and writes the table into the README |
+| `packages/web/recording.ts` | Plays a recorded job and saves it as `docs/lowball.gif` |
+
+### The path of one task
+
+1. Scout the repo and ask for three bids. Both are saved, and all three modes use them.
+2. For each mode, make the deal and let the agent work in the same loop, sandbox and meter as a real job. A pause at the limit means "keep the work so far".
+3. When the agent has stopped, copy the hidden tests in and run them in a new container.
+4. Save the result, and only then delete the workspace.
+
+### Why it works this way
+
+**Hidden tests, copied in late.** An agent that can see the tests can write code for the tests. These are not in its repo while it works, and they get their own folder, so they cannot replace a test that it wrote.
+
+**A second solution for every task.** A test can be unfair without anybody noticing, because the reference fix was written by the same person. A fresh reviewer solved each task another way. Six tasks refused a sensible solution or did not say what they wanted, and one reference fix was wrong. All of that was changed before a model saw a task. The list is in `DECISIONS.md`.
+
+**Paid work is never paid for twice.** Every amount is saved when it changes, and the agent's messages after each step. After a 402 or a crash, the same command goes on from the last step. A call that a crash cut off counts with its full hold.
+
+**The budget holds back worst cases.** Four tasks run at once. Each deal reserves its whole limit first, and gives back what it did not use. So the total cannot pass $5, even if every job goes to its limit.
+
+**One version of the code for one table.** The results file has a fingerprint of the code, the prompts and the tasks. If one of them changes, the runner refuses to go on and wants a reason for a new start. That reason goes into the README.
+
+**The README cannot be wrong by hand.** A test compares the block in the README with what the newest results file gives. Results of free models are refused.
+
+### Known limits
+
+- Each task runs once in each mode. A model can be lucky, so small differences between the modes mean little.
+- The tasks are small. They say nothing about large repos.
+- Hidden tests check if the code does what was asked, not if it is nice to read, and not if a dropped or a promised test was any good.
+- If a provider raises its price between the bids and the work, that job stays open and the results are not complete.

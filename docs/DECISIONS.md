@@ -30,3 +30,33 @@ Choices that the spec left open and that were made without asking. Newest part l
 | A new job loads the price list, even when the saved copy is under 24 hours old | On 25 Dec DeepSeek's cheapest price changed within hours. Our old one became the `max_price`, so every provider refused the job. The list is free and takes under a second. The saved copy is for the start page and for when the list cannot be loaded | Use the copy for the full 24 hours, as the spec first said |
 | Wrong key, no credit and "no provider at this price" pause the job | The work so far is fine, and its limit is still true | Fail the job, as before, and lose paid work |
 | `LOWBALL_MODEL` and `LOWBALL_CAP` for the browser version | The command line had `--model` and `--cap` already, and a paid test needs both | Only the command line can do it |
+
+## Milestone 4: evals
+
+The owner decided on 25 Dec 2026: "Half" becomes "Haggled", the middle bidder gets its own lowest price, and the limit is $5 for everything together.
+
+| Decision | Why | What the other way would be |
+|---|---|---|
+| The strong bidder bids too, although no mode takes its bid | The cost of scouting and bids is then what a user really pays | Leave it out and save the cost of its bid |
+| When haggling has nothing to drop, the full result counts for both modes | It is the same deal, so a second run would only cost money. The README says on how many tasks this happened | Run it again and measure luck |
+| All quotes use the starting range (0.7 to 1.6), not what earlier jobs taught | Otherwise a quote would depend on the order of the tasks | Learn during the run |
+| The agent gets the repo's own test command from `task.md`, and nothing is installed | A user knows this command. A wrong guess of the scout would test something else | Trust the scout |
+| A pause at the limit keeps the work so far, and the hidden tests decide | Nobody is there to add money. This is in the spec | Count it as failed |
+| Agent work that makes the hidden tests hang counts as failed | It is wrong work. A broken sandbox is not, so that stops the run | Leave the task out |
+| Results belong to one version of the code. After a change, all 20 run again, with a reason | Half old and half new results prove nothing | Go on with a mix |
+
+### Changes to the tasks before the first run
+
+A fresh reviewer solved all 20 tasks a second way and ran the hidden tests on that. These were changed, and no model had seen any task yet:
+
+| Task | What was wrong | Change |
+|---|---|---|
+| ts-stuck-error | A test wanted a second load after ten minutes, even if the first was still running. Nothing said so | Both ways pass |
+| ts-log-report | `averageMs` had to be rounded in the JSON. The task did not say it | The task says it |
+| py-carriers | With an unknown carrier and no weight, only one of two errors was accepted. "Postage" counted as the name of a carrier | Tested with a known carrier, and whole words only |
+| ts-no-callbacks | Asking for a user and their orders at once was refused | The task says that orders wait for the user |
+| py-shared-tags | A store that hands out copies was refused | The README of the repo says that it hands out the articles themselves |
+| ts-one-money | The reference fix changed how amounts below zero look, although nothing may change. An amount in a comment was refused | The fix is right now, a test checks it, and comments do not count |
+| py-lost-cent | A wrong way to break ties was accepted | One more test |
+
+The reviewer also found things that a task asks for and no hidden test checks, such as adding a test, or changing the wrong visible test in py-wrong-test. These stay: hidden tests only measure if the code does what was asked.
