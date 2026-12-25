@@ -92,15 +92,25 @@ export async function runEvals(options: EvalOptions): Promise<boolean> {
     return false;
   }
   if (!results.finishedAt) {
-    // OpenRouter adds up its costs a little later than it answers.
-    await sleep(dev ? 0 : options.waitMs ?? 10_000, undefined, { signal }).catch(() => {});
-    results.usage.after = await keyUsage(connection);
+    results.usage.after = dev ? null : await settledUsage(connection, options.waitMs ?? 20_000);
     results.finishedAt = new Date().toISOString();
     save();
   }
   say(`\nAll ${tasks.length} tasks are done in all three modes. Paid in total: ${showExact(budget.spent)}.`);
   if (!dev && !only) say(writeReadme(resultsDir, options.readme) ? 'The table in the README is new.' : 'The table in the README was already right.');
   return true;
+}
+
+/** OpenRouter adds up its costs up to 20 seconds after it answers. So ask until the number stays the same. */
+async function settledUsage(connection: Connection, waitMs: number): Promise<number | null> {
+  let last = await keyUsage(connection);
+  for (let tries = 0; tries < 6; tries++) {
+    await sleep(waitMs);
+    const now = await keyUsage(connection);
+    if (now !== null && now === last) break;
+    last = now ?? last;
+  }
+  return last;
 }
 
 type Context = EvalOptions & {

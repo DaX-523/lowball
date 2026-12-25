@@ -29,10 +29,11 @@ function provider(options: { kinds?: Kind[]; before?: (call: { role: string; mod
       .map((entry) => path.join(entry.parentPath, entry.name)).map((file) => ({ path: path.relative(dir, file), content: fs.readFileSync(file, 'utf8') }));
   };
   const items = (options.kinds ?? ['core', 'tests']).map((kind) => ({ id: kind, title: `The ${kind} part`, kind, steps: 4, outputTokens: 400 }));
+  let late = 2;
   const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     if (url.endsWith('/models')) return Response.json({ data: modelList() });
-    if (url.endsWith('/key')) return Response.json({ data: { usage: 5 + charged } });
+    if (url.endsWith('/key')) return Response.json({ data: { usage: 5 + (charged > 0 && late-- > 0 ? charged / (late + 2) : charged) } });
     const body = JSON.parse(String(init!.body));
     const tools: string[] = body.tools.map((tool: any) => tool.function.name);
     const text = JSON.stringify(body.messages);

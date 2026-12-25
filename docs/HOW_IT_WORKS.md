@@ -182,7 +182,7 @@ npm run recorded -- --heavy  the same, with longer replies, so a deal reaches it
 
 ### Known limits
 
-- The pictures and browser tests use recorded replies, and the token counts for the "Paused" pictures were raised to reach the limit. No live job has run in the browser yet.
+- The pictures and browser tests use recorded replies, and the token counts for the "Paused" pictures were raised to reach the limit. One live job on paid DeepSeek ran in the browser on 25 Dec 2026: 17 seconds from the click to the applied change, with a reload in the middle. The replies and OpenRouter's usage for the key both say $0.00058282.
 - A hold for a call with an unknown cost stays counted for good. We do not look up the real cost later.
 - All events of a job are sent again after a reload. A long job has a few hundred, so this is fast enough.
 - The rupee rate is typed in by the user, 93 to begin with. It is not loaded from anywhere.
