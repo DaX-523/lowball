@@ -14,6 +14,7 @@
     "recorded": "npm run --silent build && node packages/server/test/serve-recorded.ts",
     "screenshots": "npm run --silent build && node packages/web/screenshots.ts",
     "recording": "npm run --silent build && node packages/web/recording.ts",
+    "demo": "vite build --config packages/web/vite.demo.config.ts && vite preview --config packages/web/vite.demo.config.ts",
     "lowball": "node --env-file-if-exists=.env packages/server/cli.ts",
     "sample": "node samples/make.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p packages/core/tsconfig.json && tsc --noEmit -p packages/web/tsconfig.json",

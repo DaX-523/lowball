@@ -1,0 +1,886 @@
+{
+ "id": "contacts",
+ "recordedOn": "25 December 2026",
+ "events": [
+  {
+   "seq": 1,
+   "at": 1798205976376,
+   "event": {
+    "type": "job",
+    "job": "Contacts with a line break in the note are imported wrong.",
+    "repo": "address-book",
+    "branch": "main",
+    "testPrices": false,
+    "bidders": [
+     {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "name": "DeepSeek Flash"
+     },
+     {
+      "model": "openai/gpt-6.1-terra",
+      "name": "GPT-6.1 Terra"
+     },
+     {
+      "model": "anthropic/claude-sonnet-5.6",
+      "name": "Claude Sonnet"
+     }
+    ]
+   }
+  },
+  {
+   "seq": 2,
+   "at": 1798205976376,
+   "event": {
+    "type": "state",
+    "state": "scouting"
+   }
+  },
+  {
+   "seq": 3,
+   "at": 1798205977774,
+   "event": {
+    "type": "step",
+    "n": 1,
+    "tool": "read_file",
+    "summary": "read_file src/csv.ts"
+   }
+  },
+  {
+   "seq": 4,
+   "at": 1798205977798,
+   "event": {
+    "type": "tool_result",
+    "n": 1,
+    "ok": true,
+    "preview": "1\texport type Row = {\n2\t  /** The line in the file, counting from 1. */\n3\t  line: number;\n4\t  cells: string[];\n5\t};\n6\t\n7\texport function parseCsv(text: string): Row[] {\n8\t  const rows: Row[] = [];\n9\t  text.split(/\\r?\\n/).forEach((content, index) => {\n10\t    if (content !== '') rows.push({ line: index + 1, cells: parseLine(content) });\n11\t  });\n12\t  return rows;\n13\t}\n14\t\n15\tfunction parseLine(conte"
+   }
+  },
+  {
+   "seq": 5,
+   "at": 1798205977798,
+   "event": {
+    "type": "step",
+    "n": 1,
+    "tool": "read_file",
+    "summary": "read_file src/contacts.ts"
+   }
+  },
+  {
+   "seq": 6,
+   "at": 1798205977811,
+   "event": {
+    "type": "tool_result",
+    "n": 1,
+    "ok": true,
+    "preview": "1\timport { parseCsv } from './csv.ts';\n2\t\n3\texport type Contact = { name: string; email: string; note: string };\n4\texport type ImportError = { line: number; problem: string };\n5\t\n6\texport function importContacts(text: string): { contacts: Contact[]; errors: ImportError[] } {\n7\t  const contacts: Contact[] = [];\n8\t  const errors: ImportError[] = [];\n9\t  for (const { line, cells } of parseCsv(text).s"
+   }
+  },
+  {
+   "seq": 7,
+   "at": 1798205977811,
+   "event": {
+    "type": "step",
+    "n": 1,
+    "tool": "read_file",
+    "summary": "read_file test/contacts.test.ts"
+   }
+  },
+  {
+   "seq": 8,
+   "at": 1798205977823,
+   "event": {
+    "type": "tool_result",
+    "n": 1,
+    "ok": true,
+    "preview": "1\timport assert from 'node:assert/strict';\n2\timport { test } from 'node:test';\n3\timport { importContacts } from '../src/contacts.ts';\n4\t\n5\ttest('imports contacts, with quotes and commas in a cell', () => {\n6\t  const { contacts, errors } = importContacts('name,email,note\\nAda,ada@example.com,\"Likes \"\"tea\"\", not coffee\"\\n');\n7\t  assert.deepEqual(contacts, [{ name: 'Ada', email: 'ada@example.com', no"
+   }
+  },
+  {
+   "seq": 9,
+   "at": 1798205981562,
+   "event": {
+    "type": "step",
+    "n": 2,
+    "tool": "submit_brief",
+    "summary": "submit_brief"
+   }
+  },
+  {
+   "seq": 10,
+   "at": 1798205981600,
+   "event": {
+    "type": "tool_result",
+    "n": 2,
+    "ok": true,
+    "preview": "Thank you."
+   }
+  },
+  {
+   "seq": 11,
+   "at": 1798205981669,
+   "event": {
+    "type": "brief",
+    "brief": {
+     "summary": "Quoted CSV cells that contain a line break are split into separate rows. In src/csv.ts, parseCsv() calls text.split(/\\r?\\n/) before any quote handling, so a newline inside a quoted note breaks the record apart. The second half becomes a bogus row, and contacts.ts then reports it as a bad email or imports the wrong note. The fix belongs in parseCsv: scan the whole text character by character, track quoted state across newlines, and only end a record on a newline outside quotes. Keep the existing line numbering (the line where each record starts) for errors.",
+     "stack": "TypeScript (run as .ts directly by Node), Node built-in test runner (node:test, node:assert/strict). No dependencies.",
+     "installCommand": null,
+     "testCommand": "npm test",
+     "likelyFiles": [
+      "src/csv.ts",
+      "src/contacts.ts",
+      "test/contacts.test.ts"
+     ],
+     "risks": [
+      "Line numbers in errors must still point to the record's starting line after multi-line records are supported.",
+      "Keep handling of CRLF and blank lines; parseCsv skips empty lines and slice(1) skips the header in contacts.ts.",
+      "Newlines inside quotes must be preserved in the note value, not stripped.",
+      "Existing tests cover escaped quotes and commas in cells; keep them passing.",
+      "README.md was not read; it may describe the expected CSV format."
+     ]
+    }
+   }
+  },
+  {
+   "seq": 12,
+   "at": 1798205981669,
+   "event": {
+    "type": "quoted",
+    "spent": 641
+   }
+  },
+  {
+   "seq": 13,
+   "at": 1798205981669,
+   "event": {
+    "type": "state",
+    "state": "bidding"
+   }
+  },
+  {
+   "seq": 14,
+   "at": 1798205984706,
+   "event": {
+    "type": "bid",
+    "model": "deepseek/deepseek-v4.1-flash-1214",
+    "name": "DeepSeek Flash",
+    "voice": "brisk",
+    "approach": "Read src/csv.ts and src/contacts.ts plus the existing tests to confirm the parsing contract, then replace the line-splitting in parseCsv with a character-level state machine that tracks quoted state across newlines, records each record's starting line number, and preserves embedded newlines (normalizing CRLF) in quoted cells. Run npm test to verify.",
+    "risk": "medium",
+    "items": [
+     {
+      "id": "fix-multiline-csv",
+      "title": "Rewrite parseCsv to handle newlines inside quoted cells",
+      "kind": "core",
+      "steps": 5,
+      "outputTokens": 900
+     },
+     {
+      "id": "multiline-tests",
+      "title": "Add tests for quoted newlines, CRLF, and start-line error numbers",
+      "kind": "tests",
+      "steps": 3,
+      "outputTokens": 700
+     },
+     {
+      "id": "csv-docs",
+      "title": "Document the CSV rules in README",
+      "kind": "docs",
+      "steps": 1,
+      "outputTokens": 250
+     }
+    ],
+    "low": 646,
+    "mid": 802,
+    "high": 1159,
+    "limit": 1397,
+    "prices": {
+     "input": 13000,
+     "output": 210000,
+     "cacheRead": 6000,
+     "cacheWrite": null,
+     "raised": []
+    },
+    "startBytes": 9545,
+    "bytesPerToken": 3.085889570552147,
+    "fileBytes": 2255,
+    "calibration": {
+     "middle": 0.8135,
+     "low": 0.8046711739397664,
+     "high": 1.4446220036877688
+    }
+   }
+  },
+  {
+   "seq": 15,
+   "at": 1798205984706,
+   "event": {
+    "type": "bid",
+    "model": "openai/gpt-6.1-terra",
+    "name": "GPT-6.1 Terra",
+    "voice": "plain",
+    "approach": "Inspect the CSV parser and import behavior, then scan complete records across quoted newlines while preserving existing parsing and record-start line numbers. Run the existing test suite and check for compatibility with documented behavior.",
+    "risk": "medium",
+    "items": [
+     {
+      "id": "fix-csv-records",
+      "title": "Fix parsing of multiline quoted CSV records",
+      "kind": "core",
+      "steps": 5,
+      "outputTokens": 1800
+     },
+     {
+      "id": "multiline-tests",
+      "title": "Add regression tests for multiline notes and error line numbers",
+      "kind": "tests",
+      "steps": 3,
+      "outputTokens": 1800
+     },
+     {
+      "id": "csv-docs",
+      "title": "Document multiline quoted CSV fields",
+      "kind": "docs",
+      "steps": 1,
+      "outputTokens": 300
+     }
+    ],
+    "low": 13417,
+    "mid": 14063,
+    "high": 16918,
+    "limit": 35030,
+    "prices": {
+     "input": 1000000,
+     "output": 5000000,
+     "cacheRead": 50000,
+     "cacheWrite": 1250000,
+     "raised": [
+      {
+       "input": 2000000,
+       "output": 7500000,
+       "cacheRead": 100000,
+       "cacheWrite": 2500000,
+       "from": 272000
+      }
+     ]
+    },
+    "startBytes": 9533,
+    "bytesPerToken": 4.531531531531532,
+    "fileBytes": 2255,
+    "calibration": {
+     "middle": 0.521,
+     "low": 0.9535508637236084,
+     "high": 1.202687140115163
+    }
+   }
+  },
+  {
+   "seq": 16,
+   "at": 1798205984706,
+   "event": {
+    "type": "bid",
+    "model": "anthropic/claude-sonnet-5.6",
+    "name": "Claude Sonnet",
+    "voice": "careful",
+    "approach": "Rewrite parseCsv in src/csv.ts to scan the whole text character by character, ending a record only on a newline outside quotes. Each record keeps the line number where it starts.",
+    "risk": "low",
+    "items": [
+     {
+      "id": "fix-multiline-csv",
+      "title": "Fix parsing of quoted cells that contain line breaks",
+      "kind": "core",
+      "steps": 4,
+      "outputTokens": 900
+     },
+     {
+      "id": "multiline-tests",
+      "title": "Add tests for multi-line notes, CRLF and error line numbers",
+      "kind": "tests",
+      "steps": 2,
+      "outputTokens": 700
+     },
+     {
+      "id": "csv-docs",
+      "title": "Document multi-line quoted cells in the README",
+      "kind": "docs",
+      "steps": 2,
+      "outputTokens": 200
+     }
+    ],
+    "low": 37934,
+    "mid": 54191,
+    "high": 86706,
+    "limit": 114621,
+    "prices": {
+     "input": 2000000,
+     "output": 10000000,
+     "cacheRead": 100000,
+     "cacheWrite": 2500000,
+     "raised": []
+    },
+    "startBytes": 9558,
+    "bytesPerToken": 2.2146395156851955,
+    "fileBytes": 2255,
+    "calibration": {
+     "middle": 1,
+     "low": 0.7,
+     "high": 1.6
+    }
+   }
+  },
+  {
+   "seq": 17,
+   "at": 1798205984706,
+   "event": {
+    "type": "quoted",
+    "spent": 7150
+   }
+  },
+  {
+   "seq": 18,
+   "at": 1798205984706,
+   "event": {
+    "type": "state",
+    "state": "haggling"
+   }
+  },
+  {
+   "seq": 19,
+   "at": 1798205984713,
+   "event": {
+    "type": "deal",
+    "model": "deepseek/deepseek-v4.1-flash-1214",
+    "name": "DeepSeek Flash",
+    "items": [
+     {
+      "id": "fix-multiline-csv",
+      "title": "Rewrite parseCsv to handle newlines inside quoted cells",
+      "kind": "core",
+      "steps": 5,
+      "outputTokens": 900
+     },
+     {
+      "id": "multiline-tests",
+      "title": "Add tests for quoted newlines, CRLF, and start-line error numbers",
+      "kind": "tests",
+      "steps": 3,
+      "outputTokens": 700
+     },
+     {
+      "id": "csv-docs",
+      "title": "Document the CSV rules in README",
+      "kind": "docs",
+      "steps": 1,
+      "outputTokens": 250
+     }
+    ],
+    "notIncluded": [],
+    "limit": 1397,
+    "quote": {
+     "low": 646,
+     "mid": 802,
+     "high": 1159,
+     "limit": 1397,
+     "plan": 985
+    }
+   }
+  },
+  {
+   "seq": 20,
+   "at": 1798205984713,
+   "event": {
+    "type": "state",
+    "state": "running"
+   }
+  },
+  {
+   "seq": 21,
+   "at": 1798205985088,
+   "event": {
+    "type": "checked",
+    "before": {
+     "passed": true,
+     "output": "\n> test\n> node --test\n\n✔ imports contacts, with quotes and commas in a cell (0.587833ms)\n✔ lists contacts without an email (0.088583ms)\nℹ tests 2\nℹ suites 0\nℹ pass 2\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 64.741916\n"
+    }
+   }
+  },
+  {
+   "seq": 22,
+   "at": 1798205985093,
+   "event": {
+    "type": "meter",
+    "spent": 0,
+    "reserved": 994,
+    "limit": 1397
+   }
+  },
+  {
+   "seq": 23,
+   "at": 1798205986310,
+   "event": {
+    "type": "meter",
+    "spent": 59,
+    "reserved": 0,
+    "limit": 1397
+   }
+  },
+  {
+   "seq": 24,
+   "at": 1798205986311,
+   "event": {
+    "type": "step",
+    "n": 1,
+    "tool": "read_file",
+    "summary": "read_file README.md"
+   }
+  },
+  {
+   "seq": 25,
+   "at": 1798205986335,
+   "event": {
+    "type": "tool_result",
+    "n": 1,
+    "ok": true,
+    "preview": "1\t# Contact import\n2\t\n3\tReads a CSV file with the columns name, email and note. The first line is the header.\n4\t\n5\t- A cell can be in double quotes. Inside quotes, a comma is just text and `\"\"` means one quote.\n6\t- Empty lines between contacts are skipped.\n7\t- Contacts without a valid email are not imported. They are listed as errors, with their line in the file.\n"
+   }
+  },
+  {
+   "seq": 26,
+   "at": 1798205986336,
+   "event": {
+    "type": "step",
+    "n": 1,
+    "tool": "list_files",
+    "summary": "list_files ."
+   }
+  },
+  {
+   "seq": 27,
+   "at": 1798205986351,
+   "event": {
+    "type": "tool_result",
+    "n": 1,
+    "ok": true,
+    "preview": "README.md\npackage.json\nsrc/contacts.ts\nsrc/csv.ts\ntest/contacts.test.ts"
+   }
+  },
+  {
+   "seq": 28,
+   "at": 1798205986352,
+   "event": {
+    "type": "step",
+    "n": 1,
+    "tool": "read_file",
+    "summary": "read_file package.json"
+   }
+  },
+  {
+   "seq": 29,
+   "at": 1798205986363,
+   "event": {
+    "type": "tool_result",
+    "n": 1,
+    "ok": true,
+    "preview": "1\t{\n2\t  \"name\": \"contact-import\",\n3\t  \"private\": true,\n4\t  \"type\": \"module\",\n5\t  \"scripts\": { \"test\": \"node --test\" }\n6\t}\n"
+   }
+  },
+  {
+   "seq": 30,
+   "at": 1798205986364,
+   "event": {
+    "type": "meter",
+    "spent": 59,
+    "reserved": 953,
+    "limit": 1397
+   }
+  },
+  {
+   "seq": 31,
+   "at": 1798205989562,
+   "event": {
+    "type": "meter",
+    "spent": 296,
+    "reserved": 0,
+    "limit": 1397
+   }
+  },
+  {
+   "seq": 32,
+   "at": 1798205989563,
+   "event": {
+    "type": "step",
+    "n": 2,
+    "tool": "write_file",
+    "summary": "write_file src/csv.ts"
+   }
+  },
+  {
+   "seq": 33,
+   "at": 1798205989611,
+   "event": {
+    "type": "diff",
+    "patch": "diff --git a/src/csv.ts b/src/csv.ts\nindex 0135be2..52b088c 100644\n--- a/src/csv.ts\n+++ b/src/csv.ts\n@@ -6,30 +6,49 @@ export type Row = {\n \n export function parseCsv(text: string): Row[] {\n   const rows: Row[] = [];\n-  text.split(/\\r?\\n/).forEach((content, index) => {\n-    if (content !== '') rows.push({ line: index + 1, cells: parseLine(content) });\n-  });\n-  return rows;\n-}\n-\n-function parseLine(content: string): string[] {\n-  const cells: string[] = [];\n+  let cells: string[] = [];\n   let cell = '';\n   let quoted = false;\n-  for (let i = 0; i < content.length; i++) {\n-    const char = content[i]!;\n+  let line = 1;\n+  let rowLine = 1;\n+  let rowHasContent = false;\n+\n+  const endRow = () => {\n+    if (rowHasContent) {\n+      cells.push(cell);\n+      rows.push({ line: rowLine, cells });\n+    }\n+    cells = [];\n+    cell = '';\n+    rowHasContent = false;\n+  };\n+\n+  for (let i = 0; i < text.length; i++) {\n+    const char = text[i]!;\n     if (quoted) {\n-      if (char === '\"' && content[i + 1] === '\"') {\n+      rowHasContent = true;\n+      if (char === '\"' && text[i + 1] === '\"') {\n         cell += '\"';\n         i++;\n       } else if (char === '\"') quoted = false;\n       else cell += char;\n-    } else if (char === '\"') quoted = true;\n-    else if (char === ',') {\n+    } else if (char === '\"') {\n+      quoted = true;\n+      rowHasContent = true;\n+    } else if (char === ',') {\n+      rowHasContent = true;\n       cells.push(cell);\n       cell = '';\n-    } else cell += char;\n+    } else if (char === '\\r' || char === '\\n') {\n+      if (char === '\\r' && text[i + 1] === '\\n') i++;\n+      endRow();\n+      line++;\n+      rowLine = line;\n+    } else {\n+      rowHasContent = true;\n+      cell += char;\n+    }\n   }\n-  cells.push(cell);\n-  return cells;\n+  endRow();\n+  return rows;\n }\n",
+    "files": [
+     {
+      "path": "src/csv.ts",
+      "added": 35,
+      "removed": 16
+     }
+    ]
+   }
+  },
+  {
+   "seq": 34,
+   "at": 1798205989612,
+   "event": {
+    "type": "tool_result",
+    "n": 2,
+    "ok": true,
+    "preview": "Replaced src/csv.ts (1205 bytes)."
+   }
+  },
+  {
+   "seq": 35,
+   "at": 1798205989613,
+   "event": {
+    "type": "meter",
+    "spent": 296,
+    "reserved": 725,
+    "limit": 1397
+   }
+  },
+  {
+   "seq": 36,
+   "at": 1798205992097,
+   "event": {
+    "type": "meter",
+    "spent": 500,
+    "reserved": 0,
+    "limit": 1397
+   }
+  },
+  {
+   "seq": 37,
+   "at": 1798205992098,
+   "event": {
+    "type": "step",
+    "n": 3,
+    "tool": "edit_file",
+    "summary": "edit_file src/csv.ts"
+   }
+  },
+  {
+   "seq": 38,
+   "at": 1798205992176,
+   "event": {
+    "type": "diff",
+    "patch": "diff --git a/src/csv.ts b/src/csv.ts\nindex 0135be2..2fee020 100644\n--- a/src/csv.ts\n+++ b/src/csv.ts\n@@ -6,30 +6,52 @@ export type Row = {\n \n export function parseCsv(text: string): Row[] {\n   const rows: Row[] = [];\n-  text.split(/\\r?\\n/).forEach((content, index) => {\n-    if (content !== '') rows.push({ line: index + 1, cells: parseLine(content) });\n-  });\n-  return rows;\n-}\n-\n-function parseLine(content: string): string[] {\n-  const cells: string[] = [];\n+  let cells: string[] = [];\n   let cell = '';\n   let quoted = false;\n-  for (let i = 0; i < content.length; i++) {\n-    const char = content[i]!;\n+  let line = 1;\n+  let rowLine = 1;\n+  let rowHasContent = false;\n+\n+  const endRow = () => {\n+    if (rowHasContent) {\n+      cells.push(cell);\n+      rows.push({ line: rowLine, cells });\n+    }\n+    cells = [];\n+    cell = '';\n+    rowHasContent = false;\n+  };\n+\n+  for (let i = 0; i < text.length; i++) {\n+    const char = text[i]!;\n     if (quoted) {\n-      if (char === '\"' && content[i + 1] === '\"') {\n+      rowHasContent = true;\n+      if (char === '\"' && text[i + 1] === '\"') {\n         cell += '\"';\n         i++;\n       } else if (char === '\"') quoted = false;\n-      else cell += char;\n-    } else if (char === '\"') quoted = true;\n-    else if (char === ',') {\n+      else {\n+        cell += char;\n+        if (char === '\\n') line++;\n+      }\n+    } else if (char === '\"') {\n+      quoted = true;\n+      rowHasContent = true;\n+    } else if (char === ',') {\n+      rowHasContent = true;\n       cells.push(cell);\n       cell = '';\n-    } else cell += char;\n+    } else if (char === '\\n' || (char === '\\r' && text[i + 1] === '\\n')) {\n+      if (char === '\\r') i++;\n+      endRow();\n+      line++;\n+      rowLine = line;\n+    } else {\n+      rowHasContent = true;\n+      cell += char;\n+    }\n   }\n-  cells.push(cell);\n-  return cells;\n+  endRow();\n+  return rows;\n }\n",
+    "files": [
+     {
+      "path": "src/csv.ts",
+      "added": 39,
+      "removed": 17
+     }
+    ]
+   }
+  },
+  {
+   "seq": 39,
+   "at": 1798205992176,
+   "event": {
+    "type": "tool_result",
+    "n": 3,
+    "ok": true,
+    "preview": "Edited src/csv.ts at line 33."
+   }
+  },
+  {
+   "seq": 40,
+   "at": 1798205992177,
+   "event": {
+    "type": "meter",
+    "spent": 500,
+    "reserved": 536,
+    "limit": 1397
+   }
+  },
+  {
+   "seq": 41,
+   "at": 1798205994677,
+   "event": {
+    "type": "meter",
+    "spent": 712,
+    "reserved": 0,
+    "limit": 1397
+   }
+  },
+  {
+   "seq": 42,
+   "at": 1798205994679,
+   "event": {
+    "type": "step",
+    "n": 4,
+    "tool": "edit_file",
+    "summary": "edit_file test/contacts.test.ts"
+   }
+  },
+  {
+   "seq": 43,
+   "at": 1798205994770,
+   "event": {
+    "type": "diff",
+    "patch": "diff --git a/src/csv.ts b/src/csv.ts\nindex 0135be2..2fee020 100644\n--- a/src/csv.ts\n+++ b/src/csv.ts\n@@ -6,30 +6,52 @@ export type Row = {\n \n export function parseCsv(text: string): Row[] {\n   const rows: Row[] = [];\n-  text.split(/\\r?\\n/).forEach((content, index) => {\n-    if (content !== '') rows.push({ line: index + 1, cells: parseLine(content) });\n-  });\n-  return rows;\n-}\n-\n-function parseLine(content: string): string[] {\n-  const cells: string[] = [];\n+  let cells: string[] = [];\n   let cell = '';\n   let quoted = false;\n-  for (let i = 0; i < content.length; i++) {\n-    const char = content[i]!;\n+  let line = 1;\n+  let rowLine = 1;\n+  let rowHasContent = false;\n+\n+  const endRow = () => {\n+    if (rowHasContent) {\n+      cells.push(cell);\n+      rows.push({ line: rowLine, cells });\n+    }\n+    cells = [];\n+    cell = '';\n+    rowHasContent = false;\n+  };\n+\n+  for (let i = 0; i < text.length; i++) {\n+    const char = text[i]!;\n     if (quoted) {\n-      if (char === '\"' && content[i + 1] === '\"') {\n+      rowHasContent = true;\n+      if (char === '\"' && text[i + 1] === '\"') {\n         cell += '\"';\n         i++;\n       } else if (char === '\"') quoted = false;\n-      else cell += char;\n-    } else if (char === '\"') quoted = true;\n-    else if (char === ',') {\n+      else {\n+        cell += char;\n+        if (char === '\\n') line++;\n+      }\n+    } else if (char === '\"') {\n+      quoted = true;\n+      rowHasContent = true;\n+    } else if (char === ',') {\n+      rowHasContent = true;\n       cells.push(cell);\n       cell = '';\n-    } else cell += char;\n+    } else if (char === '\\n' || (char === '\\r' && text[i + 1] === '\\n')) {\n+      if (char === '\\r') i++;\n+      endRow();\n+      line++;\n+      rowLine = line;\n+    } else {\n+      rowHasContent = true;\n+      cell += char;\n+    }\n   }\n-  cells.push(cell);\n-  return cells;\n+  endRow();\n+  return rows;\n }\ndiff --git a/test/contacts.test.ts b/test/contacts.test.ts\nindex 516fd0e..e9a448f 100644\n--- a/test/contacts.test.ts\n+++ b/test/contacts.test.ts\n@@ -13,3 +13,24 @@ test('lists contacts without an email', () => {\n   assert.equal(contacts.length, 1);\n   assert.deepEqual(errors, [{ line: 3, problem: '\"none\" is not an email address' }]);\n });\n+\n+test('keeps line breaks inside quoted notes', () => {\n+  const { contacts, errors } = importContacts('name,email,note\\nAda,ada@example.com,\"Line one\\nLine two\"\\n');\n+  assert.deepEqual(contacts, [{ name: 'Ada', email: 'ada@example.com', note: 'Line one\\nLine two' }]);\n+  assert.deepEqual(errors, []);\n+});\n+\n+test('handles CRLF line endings, including inside quotes', () => {\n+  const { contacts, errors } = importContacts('name,email,note\\r\\nAda,ada@example.com,\"Line one\\r\\nLine two\"\\r\\nBo,bo@example.com,\\r\\n');\n+  assert.deepEqual(contacts, [\n+    { name: 'Ada', email: 'ada@example.com', note: 'Line one\\r\\nLine two' },\n+    { name: 'Bo', email: 'bo@example.com', note: '' },\n+  ]);\n+  assert.deepEqual(errors, []);\n+});\n+\n+test('reports the starting line of a record after multi-line rows', () => {\n+  const { contacts, errors } = importContacts('name,email,note\\nAda,ada@example.com,\"Line one\\nLine two\"\\n\\nBo,none,\\nCy,cy@example.com,\\n');\n+  assert.equal(contacts.length, 2);\n+  assert.deepEqual(errors, [{ line: 5, problem: '\"none\" is not an email address' }]);\n+});\n",
+    "files": [
+     {
+      "path": "src/csv.ts",
+      "added": 39,
+      "removed": 17
+     },
+     {
+      "path": "test/contacts.test.ts",
+      "added": 21,
+      "removed": 0
+     }
+    ]
+   }
+  },
+  {
+   "seq": 44,
+   "at": 1798205994771,
+   "event": {
+    "type": "tool_result",
+    "n": 4,
+    "ok": true,
+    "preview": "Edited test/contacts.test.ts at line 11."
+   }
+  },
+  {
+   "seq": 45,
+   "at": 1798205994771,
+   "event": {
+    "type": "step",
+    "n": 4,
+    "tool": "edit_file",
+    "summary": "edit_file README.md"
+   }
+  },
+  {
+   "seq": 46,
+   "at": 1798205994808,
+   "event": {
+    "type": "diff",
+    "patch": "diff --git a/README.md b/README.md\nindex 2df001d..866add0 100644\n--- a/README.md\n+++ b/README.md\n@@ -2,6 +2,6 @@\n \n Reads a CSV file with the columns name, email and note. The first line is the header.\n \n-- A cell can be in double quotes. Inside quotes, a comma is just text and `\"\"` means one quote.\n+- A cell can be in double quotes. Inside quotes, a comma is just text, `\"\"` means one quote, and a line break is part of the cell (preserved as written).\n - Empty lines between contacts are skipped.\n-- Contacts without a valid email are not imported. They are listed as errors, with their line in the file.\n+- Contacts without a valid email are not imported. They are listed as errors, with the line in the file where the contact's record starts.\ndiff --git a/src/csv.ts b/src/csv.ts\nindex 0135be2..2fee020 100644\n--- a/src/csv.ts\n+++ b/src/csv.ts\n@@ -6,30 +6,52 @@ export type Row = {\n \n export function parseCsv(text: string): Row[] {\n   const rows: Row[] = [];\n-  text.split(/\\r?\\n/).forEach((content, index) => {\n-    if (content !== '') rows.push({ line: index + 1, cells: parseLine(content) });\n-  });\n-  return rows;\n-}\n-\n-function parseLine(content: string): string[] {\n-  const cells: string[] = [];\n+  let cells: string[] = [];\n   let cell = '';\n   let quoted = false;\n-  for (let i = 0; i < content.length; i++) {\n-    const char = content[i]!;\n+  let line = 1;\n+  let rowLine = 1;\n+  let rowHasContent = false;\n+\n+  const endRow = () => {\n+    if (rowHasContent) {\n+      cells.push(cell);\n+      rows.push({ line: rowLine, cells });\n+    }\n+    cells = [];\n+    cell = '';\n+    rowHasContent = false;\n+  };\n+\n+  for (let i = 0; i < text.length; i++) {\n+    const char = text[i]!;\n     if (quoted) {\n-      if (char === '\"' && content[i + 1] === '\"') {\n+      rowHasContent = true;\n+      if (char === '\"' && text[i + 1] === '\"') {\n         cell += '\"';\n         i++;\n       } else if (char === '\"') quoted = false;\n-      else cell += char;\n-    } else if (char === '\"') quoted = true;\n-    else if (char === ',') {\n+      else {\n+        cell += char;\n+        if (char === '\\n') line++;\n+      }\n+    } else if (char === '\"') {\n+      quoted = true;\n+      rowHasContent = true;\n+    } else if (char === ',') {\n+      rowHasContent = true;\n       cells.push(cell);\n       cell = '';\n-    } else cell += char;\n+    } else if (char === '\\n' || (char === '\\r' && text[i + 1] === '\\n')) {\n+      if (char === '\\r') i++;\n+      endRow();\n+      line++;\n+      rowLine = line;\n+    } else {\n+      rowHasContent = true;\n+      cell += char;\n+    }\n   }\n-  cells.push(cell);\n-  return cells;\n+  endRow();\n+  return rows;\n }\ndiff --git a/test/contacts.test.ts b/test/contacts.test.ts\nindex 516fd0e..e9a448f 100644\n--- a/test/contacts.test.ts\n+++ b/test/contacts.test.ts\n@@ -13,3 +13,24 @@ test('lists contacts without an email', () => {\n   assert.equal(contacts.length, 1);\n   assert.deepEqual(errors, [{ line: 3, problem: '\"none\" is not an email address' }]);\n });\n+\n+test('keeps line breaks inside quoted notes', () => {\n+  const { contacts, errors } = importContacts('name,email,note\\nAda,ada@example.com,\"Line one\\nLine two\"\\n');\n+  assert.deepEqual(contacts, [{ name: 'Ada', email: 'ada@example.com', note: 'Line one\\nLine two' }]);\n+  assert.deepEqual(errors, []);\n+});\n+\n+test('handles CRLF line endings, including inside quotes', () => {\n+  const { contacts, errors } = importContacts('name,email,note\\r\\nAda,ada@example.com,\"Line one\\r\\nLine two\"\\r\\nBo,bo@example.com,\\r\\n');\n+  assert.deepEqual(contacts, [\n+    { name: 'Ada', email: 'ada@example.com', note: 'Line one\\r\\nLine two' },\n+    { name: 'Bo', email: 'bo@example.com', note: '' },\n+  ]);\n+  assert.deepEqual(errors, []);\n+});\n+\n+test('reports the starting line of a record after multi-line rows', () => {\n+  const { contacts, errors } = importContacts('name,email,note\\nAda,ada@example.com,\"Line one\\nLine two\"\\n\\nBo,none,\\nCy,cy@example.com,\\n');\n+  assert.equal(contacts.length, 2);\n+  assert.deepEqual(errors, [{ line: 5, problem: '\"none\" is not an email address' }]);\n+});\n",
+    "files": [
+     {
+      "path": "README.md",
+      "added": 2,
+      "removed": 2
+     },
+     {
+      "path": "src/csv.ts",
+      "added": 39,
+      "removed": 17
+     },
+     {
+      "path": "test/contacts.test.ts",
+      "added": 21,
+      "removed": 0
+     }
+    ]
+   }
+  },
+  {
+   "seq": 47,
+   "at": 1798205994808,
+   "event": {
+    "type": "tool_result",
+    "n": 4,
+    "ok": true,
+    "preview": "Edited README.md at line 5."
+   }
+  },
+  {
+   "seq": 48,
+   "at": 1798205994809,
+   "event": {
+    "type": "meter",
+    "spent": 712,
+    "reserved": 338,
+    "limit": 1397
+   }
+  },
+  {
+   "seq": 49,
+   "at": 1798205995859,
+   "event": {
+    "type": "meter",
+    "spent": 762,
+    "reserved": 0,
+    "limit": 1397
+   }
+  },
+  {
+   "seq": 50,
+   "at": 1798205995860,
+   "event": {
+    "type": "step",
+    "n": 5,
+    "tool": "run_command",
+    "summary": "run_command npm test"
+   }
+  },
+  {
+   "seq": 51,
+   "at": 1798205996171,
+   "event": {
+    "type": "tool_result",
+    "n": 5,
+    "ok": true,
+    "preview": "Exit code 0.\n\n> test\n> node --test\n\n✔ imports contacts, with quotes and commas in a cell (0.590416ms)\n✔ lists contacts without an email (0.096666ms)\n✔ keeps line breaks inside quoted notes (0.069041ms)\n✔ handles CRLF line endings, including inside quotes (0.083334ms)\n✔ reports the starting line of a record after multi-line rows (0.063708ms)\nℹ tests 5\nℹ suites 0\nℹ pass 5\nℹ fail 0\nℹ cancelled 0\nℹ sk"
+   }
+  },
+  {
+   "seq": 52,
+   "at": 1798205996171,
+   "event": {
+    "type": "meter",
+    "spent": 762,
+    "reserved": 300,
+    "limit": 1397
+   }
+  },
+  {
+   "seq": 53,
+   "at": 1798205997898,
+   "event": {
+    "type": "meter",
+    "spent": 869,
+    "reserved": 0,
+    "limit": 1397
+   }
+  },
+  {
+   "seq": 54,
+   "at": 1798205997900,
+   "event": {
+    "type": "step",
+    "n": 6,
+    "tool": "finish",
+    "summary": "finish"
+   }
+  },
+  {
+   "seq": 55,
+   "at": 1798205997902,
+   "event": {
+    "type": "tool_result",
+    "n": 6,
+    "ok": true,
+    "preview": "Job ended."
+   }
+  },
+  {
+   "seq": 56,
+   "at": 1798205998278,
+   "event": {
+    "type": "checked",
+    "before": {
+     "passed": true,
+     "output": "\n> test\n> node --test\n\n✔ imports contacts, with quotes and commas in a cell (0.587833ms)\n✔ lists contacts without an email (0.088583ms)\nℹ tests 2\nℹ suites 0\nℹ pass 2\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 64.741916\n"
+    },
+    "after": {
+     "passed": true,
+     "output": "\n> test\n> node --test\n\n✔ imports contacts, with quotes and commas in a cell (0.562208ms)\n✔ lists contacts without an email (0.0895ms)\n✔ keeps line breaks inside quoted notes (0.070458ms)\n✔ handles CRLF line endings, including inside quotes (0.066917ms)\n✔ reports the starting line of a record after multi-line rows (0.0625ms)\nℹ tests 5\nℹ suites 0\nℹ pass 5\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 55.256084\n"
+    }
+   }
+  },
+  {
+   "seq": 57,
+   "at": 1798205998278,
+   "event": {
+    "type": "diff",
+    "patch": "diff --git a/README.md b/README.md\nindex 2df001d..866add0 100644\n--- a/README.md\n+++ b/README.md\n@@ -2,6 +2,6 @@\n \n Reads a CSV file with the columns name, email and note. The first line is the header.\n \n-- A cell can be in double quotes. Inside quotes, a comma is just text and `\"\"` means one quote.\n+- A cell can be in double quotes. Inside quotes, a comma is just text, `\"\"` means one quote, and a line break is part of the cell (preserved as written).\n - Empty lines between contacts are skipped.\n-- Contacts without a valid email are not imported. They are listed as errors, with their line in the file.\n+- Contacts without a valid email are not imported. They are listed as errors, with the line in the file where the contact's record starts.\ndiff --git a/src/csv.ts b/src/csv.ts\nindex 0135be2..2fee020 100644\n--- a/src/csv.ts\n+++ b/src/csv.ts\n@@ -6,30 +6,52 @@ export type Row = {\n \n export function parseCsv(text: string): Row[] {\n   const rows: Row[] = [];\n-  text.split(/\\r?\\n/).forEach((content, index) => {\n-    if (content !== '') rows.push({ line: index + 1, cells: parseLine(content) });\n-  });\n-  return rows;\n-}\n-\n-function parseLine(content: string): string[] {\n-  const cells: string[] = [];\n+  let cells: string[] = [];\n   let cell = '';\n   let quoted = false;\n-  for (let i = 0; i < content.length; i++) {\n-    const char = content[i]!;\n+  let line = 1;\n+  let rowLine = 1;\n+  let rowHasContent = false;\n+\n+  const endRow = () => {\n+    if (rowHasContent) {\n+      cells.push(cell);\n+      rows.push({ line: rowLine, cells });\n+    }\n+    cells = [];\n+    cell = '';\n+    rowHasContent = false;\n+  };\n+\n+  for (let i = 0; i < text.length; i++) {\n+    const char = text[i]!;\n     if (quoted) {\n-      if (char === '\"' && content[i + 1] === '\"') {\n+      rowHasContent = true;\n+      if (char === '\"' && text[i + 1] === '\"') {\n         cell += '\"';\n         i++;\n       } else if (char === '\"') quoted = false;\n-      else cell += char;\n-    } else if (char === '\"') quoted = true;\n-    else if (char === ',') {\n+      else {\n+        cell += char;\n+        if (char === '\\n') line++;\n+      }\n+    } else if (char === '\"') {\n+      quoted = true;\n+      rowHasContent = true;\n+    } else if (char === ',') {\n+      rowHasContent = true;\n       cells.push(cell);\n       cell = '';\n-    } else cell += char;\n+    } else if (char === '\\n' || (char === '\\r' && text[i + 1] === '\\n')) {\n+      if (char === '\\r') i++;\n+      endRow();\n+      line++;\n+      rowLine = line;\n+    } else {\n+      rowHasContent = true;\n+      cell += char;\n+    }\n   }\n-  cells.push(cell);\n-  return cells;\n+  endRow();\n+  return rows;\n }\ndiff --git a/test/contacts.test.ts b/test/contacts.test.ts\nindex 516fd0e..e9a448f 100644\n--- a/test/contacts.test.ts\n+++ b/test/contacts.test.ts\n@@ -13,3 +13,24 @@ test('lists contacts without an email', () => {\n   assert.equal(contacts.length, 1);\n   assert.deepEqual(errors, [{ line: 3, problem: '\"none\" is not an email address' }]);\n });\n+\n+test('keeps line breaks inside quoted notes', () => {\n+  const { contacts, errors } = importContacts('name,email,note\\nAda,ada@example.com,\"Line one\\nLine two\"\\n');\n+  assert.deepEqual(contacts, [{ name: 'Ada', email: 'ada@example.com', note: 'Line one\\nLine two' }]);\n+  assert.deepEqual(errors, []);\n+});\n+\n+test('handles CRLF line endings, including inside quotes', () => {\n+  const { contacts, errors } = importContacts('name,email,note\\r\\nAda,ada@example.com,\"Line one\\r\\nLine two\"\\r\\nBo,bo@example.com,\\r\\n');\n+  assert.deepEqual(contacts, [\n+    { name: 'Ada', email: 'ada@example.com', note: 'Line one\\r\\nLine two' },\n+    { name: 'Bo', email: 'bo@example.com', note: '' },\n+  ]);\n+  assert.deepEqual(errors, []);\n+});\n+\n+test('reports the starting line of a record after multi-line rows', () => {\n+  const { contacts, errors } = importContacts('name,email,note\\nAda,ada@example.com,\"Line one\\nLine two\"\\n\\nBo,none,\\nCy,cy@example.com,\\n');\n+  assert.equal(contacts.length, 2);\n+  assert.deepEqual(errors, [{ line: 5, problem: '\"none\" is not an email address' }]);\n+});\n",
+    "files": [
+     {
+      "path": "README.md",
+      "added": 2,
+      "removed": 2
+     },
+     {
+      "path": "src/csv.ts",
+      "added": 39,
+      "removed": 17
+     },
+     {
+      "path": "test/contacts.test.ts",
+      "added": 21,
+      "removed": 0
+     }
+    ]
+   }
+  },
+  {
+   "seq": 58,
+   "at": 1798205998278,
+   "event": {
+    "type": "receipt",
+    "receipt": {
+     "items": [
+      {
+       "title": "Rewrite parseCsv to handle newlines inside quoted cells",
+       "status": "done",
+       "note": "parseCsv now tracks quoted state across newlines and only ends records on newlines outside quotes; newlines inside quotes are preserved."
+      },
+      {
+       "title": "Add tests for quoted newlines, CRLF, and start-line error numbers",
+       "status": "done",
+       "note": "Added tests for quoted newlines, CRLF, and record start-line error numbers; npm test passes all 5 tests."
+      },
+      {
+       "title": "Document the CSV rules in README",
+       "status": "done",
+       "note": "Updated README.md to describe line breaks in quoted cells, preserved formatting, and record start line for errors."
+      }
+     ],
+     "notIncluded": [],
+     "tests": {
+      "before": true,
+      "after": true,
+      "verdict": "Tests pass"
+     },
+     "summary": "Rewrote parseCsv to scan text character by character, tracking quoted state across newlines so quoted cells can contain line breaks while preserving them. Line numbering still records the line where each record starts, and CRLF and blank lines are handled as before. Added tests for multi-line quoted notes, CRLF endings, and error line numbers after multi-line records, and documented the CSV rules in README.",
+     "endedEarly": null,
+     "steps": 6,
+     "quoteCost": 7150,
+     "workCost": 869,
+     "total": 8019,
+     "limit": 1397,
+     "left": 528,
+     "likely": {
+      "low": 646,
+      "mid": 802,
+      "high": 1159,
+      "limit": 1397,
+      "plan": 985
+     },
+     "reserveMisses": 0,
+     "tools": {
+      "read_file": 2,
+      "list_files": 1,
+      "write_file": 1,
+      "edit_file": 3,
+      "run_command": 1,
+      "finish": 1
+     },
+     "testPrices": false
+    }
+   }
+  },
+  {
+   "seq": 59,
+   "at": 1798205998278,
+   "event": {
+    "type": "state",
+    "state": "review"
+   }
+  }
+ ]
+}

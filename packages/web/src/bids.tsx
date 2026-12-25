@@ -17,7 +17,7 @@ export function nameOf(name: string): { short: string; standsFor: string | null 
 }
 
 export function Scouting({ view }: { view: JobView }) {
-  const { act, sending } = useLowball();
+  const { act, sending, recorded } = useLowball();
   const bidding = view.state === 'bidding';
   return (
     <div className="grid gap-8">
@@ -26,7 +26,7 @@ export function Scouting({ view }: { view: JobView }) {
           <h1 className="text-[clamp(2rem,5vw,3.5rem)]">{bidding ? 'Asking for bids' : 'Scouting the repo'}</h1>
           <p className="mt-2 max-w-[60ch] text-lg">{bidding ? 'Three models read the brief and send what they would do. Our code sets the prices.' : 'One cheap model looks around and writes a short brief for the bidders. It can only read.'}</p>
         </div>
-        <button className="button" disabled={sending} onClick={() => void act('stop', { now: true })}>Stop</button>
+        {!recorded && <button className="button" disabled={sending} onClick={() => void act('stop', { now: true })}>Stop</button>}
       </div>
       <ActionError />
       {view.waiting && <Waiting waiting={view.waiting} />}

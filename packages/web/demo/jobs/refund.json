@@ -1,0 +1,1288 @@
+{
+ "id": "refund",
+ "recordedOn": "25 December 2026",
+ "events": [
+  {
+   "seq": 1,
+   "at": 1798205977198,
+   "event": {
+    "type": "job",
+    "job": "We pay back too much when an order had a discount.",
+    "repo": "depot",
+    "branch": "main",
+    "testPrices": false,
+    "bidders": [
+     {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "name": "DeepSeek Flash"
+     },
+     {
+      "model": "openai/gpt-6.1-terra",
+      "name": "GPT-6.1 Terra"
+     },
+     {
+      "model": "anthropic/claude-sonnet-5.6",
+      "name": "Claude Sonnet"
+     }
+    ]
+   }
+  },
+  {
+   "seq": 2,
+   "at": 1798205977198,
+   "event": {
+    "type": "state",
+    "state": "scouting"
+   }
+  },
+  {
+   "seq": 3,
+   "at": 1798205979313,
+   "event": {
+    "type": "step",
+    "n": 1,
+    "tool": "read_file",
+    "summary": "read_file src/refunds.ts"
+   }
+  },
+  {
+   "seq": 4,
+   "at": 1798205979336,
+   "event": {
+    "type": "tool_result",
+    "n": 1,
+    "ok": true,
+    "preview": "1\timport type { Cents } from './money.ts';\n2\timport type { OrderLine } from './pricing.ts';\n3\t\n4\t/** What one piece costs, tax included. */\n5\texport const pricePerPiece = (line: OrderLine): Cents => line.price + Math.round(line.tax / line.quantity);\n6\t\n7\t/** What to pay back for some pieces of a line. */\n8\texport const refundFor = (line: OrderLine, quantity: number): Cents => pricePerPiece(line) *"
+   }
+  },
+  {
+   "seq": 5,
+   "at": 1798205979337,
+   "event": {
+    "type": "step",
+    "n": 1,
+    "tool": "read_file",
+    "summary": "read_file src/discounts.ts"
+   }
+  },
+  {
+   "seq": 6,
+   "at": 1798205979349,
+   "event": {
+    "type": "tool_result",
+    "n": 1,
+    "ok": true,
+    "preview": "1\timport { invalid } from './errors.ts';\n2\timport { percentOf, sum, type Cents } from './money.ts';\n3\t\n4\texport type Coupon =\n5\t  | { code: string; kind: 'percent'; basisPoints: number; minimum: Cents }\n6\t  | { code: string; kind: 'amount'; amount: Cents; minimum: Cents };\n7\t\n8\t/** From this many pieces of one product, each piece gets cheaper. */\n9\texport const QUANTITY_BREAKS = [\n10\t  { from: 50,"
+   }
+  },
+  {
+   "seq": 7,
+   "at": 1798205979349,
+   "event": {
+    "type": "step",
+    "n": 1,
+    "tool": "read_file",
+    "summary": "read_file src/returns.ts"
+   }
+  },
+  {
+   "seq": 8,
+   "at": 1798205979359,
+   "event": {
+    "type": "tool_result",
+    "n": 1,
+    "ok": true,
+    "preview": "1\timport { conflict, invalid, notFound } from './errors.ts';\n2\timport type { EventBus } from './events.ts';\n3\timport { sum, type Cents } from './money.ts';\n4\timport type { Order, Orders } from './orders.ts';\n5\timport { refundFor } from './refunds.ts';\n6\timport type { Stock } from './stock.ts';\n7\t\n8\texport type Condition = 'like_new' | 'damaged';\n9\texport type ReturnLine = { sku: string; quantity: "
+   }
+  },
+  {
+   "seq": 9,
+   "at": 1798205979359,
+   "event": {
+    "type": "step",
+    "n": 1,
+    "tool": "search",
+    "summary": "search discount"
+   }
+  },
+  {
+   "seq": 10,
+   "at": 1798205979509,
+   "event": {
+    "type": "tool_result",
+    "n": 1,
+    "ok": true,
+    "preview": "src/depot.ts:4:import { Coupons } from './discounts.ts';\nsrc/discounts.ts:15:/** What one line costs without tax, after the discount for its quantity. */\nsrc/discounts.ts:34:  discountFor(code: string, lineNets: Cents[]): Cents {\nsrc/invoices.ts:33:    const { net, discount, shipping, total } = order.totals;\nsrc/invoices.ts:42:      ...(discount > 0 ? [row(`Coupon ${order.coupon}`, -discount)] : ["
+   }
+  },
+  {
+   "seq": 11,
+   "at": 1798205981425,
+   "event": {
+    "type": "step",
+    "n": 2,
+    "tool": "read_file",
+    "summary": "read_file src/pricing.ts"
+   }
+  },
+  {
+   "seq": 12,
+   "at": 1798205981457,
+   "event": {
+    "type": "tool_result",
+    "n": 2,
+    "ok": true,
+    "preview": "1\timport type { Catalog } from './catalog.ts';\n2\timport type { Customer } from './customers.ts';\n3\timport { lineNet, type Coupons } from './discounts.ts';\n4\timport { invalid } from './errors.ts';\n5\timport { shareOut, sum, type Cents } from './money.ts';\n6\timport { taxOn, type TaxClass } from './tax.ts';\n7\t\n8\texport type WantedLine = { sku: string; quantity: number };\n9\t\n10\texport type OrderLine = "
+   }
+  },
+  {
+   "seq": 13,
+   "at": 1798205981458,
+   "event": {
+    "type": "step",
+    "n": 2,
+    "tool": "search",
+    "summary": "search refund|returns"
+   }
+  },
+  {
+   "seq": 14,
+   "at": 1798205981598,
+   "event": {
+    "type": "tool_result",
+    "n": 2,
+    "ok": true,
+    "preview": "test/api.test.ts:24:  assert.equal(call('POST', '/orders/O1/returns', 'packer', { lines: [{ sku: 'MUG-01', quantity: 1 }] }).status, 201);\ntest/api.test.ts:26:  const { status, shipments, returns } = body as { status: string; shipments: unknown[]; returns: unknown[] };\ntest/api.test.ts:27:  assert.deepEqual([status, shipments.length, returns.length], ['delivered', 1, 1]);\ntest/office.test.ts:33:te"
+   }
+  },
+  {
+   "seq": 15,
+   "at": 1798205985490,
+   "event": {
+    "type": "step",
+    "n": 3,
+    "tool": "submit_brief",
+    "summary": "submit_brief"
+   }
+  },
+  {
+   "seq": 16,
+   "at": 1798205985587,
+   "event": {
+    "type": "tool_result",
+    "n": 3,
+    "ok": true,
+    "preview": "Thank you."
+   }
+  },
+  {
+   "seq": 17,
+   "at": 1798205985674,
+   "event": {
+    "type": "brief",
+    "brief": {
+     "summary": "Refunds ignore order discounts. refundFor() in src/refunds.ts computes price-per-piece as line.price + round(line.tax / quantity) and multiplies by quantity. It uses the undiscounted list price plus tax taken from the line. But OrderLine (src/pricing.ts) has a per-line coupon share in `discount` and quantity-break discounts already folded into `net` (lineNet in src/discounts.ts). So a refund for a discounted line pays back the full price. The fix is to base the refund on what the customer actually paid per piece: (line.net - line.discount + line.tax) / quantity, rounded consistently, and so t…",
+     "stack": "TypeScript (ESM, .ts imports), Node built-in node:test, run via node --test",
+     "installCommand": null,
+     "testCommand": "npm test",
+     "likelyFiles": [
+      "src/refunds.ts",
+      "src/pricing.ts",
+      "src/discounts.ts",
+      "src/returns.ts",
+      "test/returns.test.ts",
+      "test/office.test.ts",
+      "test/papers.test.ts"
+     ],
+     "risks": [
+      "Existing tests expect refund 1500 for MUG-01 in returns.test.ts and office.test.ts; check whether those orders have discounts before changing expectations",
+      "Per-piece rounding can leave cents unaccounted when a line is returned in several parts; the last piece may need the remainder",
+      "Invoices (src/invoices.ts) and reports (src/reports.ts) also use discount and net; keep credit notes consistent with refunds",
+      "Tax on refunds: pricing taxes line.net minus discount, so the refund tax must match that"
+     ]
+    }
+   }
+  },
+  {
+   "seq": 18,
+   "at": 1798205985674,
+   "event": {
+    "type": "quoted",
+    "spent": 1627
+   }
+  },
+  {
+   "seq": 19,
+   "at": 1798205985674,
+   "event": {
+    "type": "state",
+    "state": "bidding"
+   }
+  },
+  {
+   "seq": 20,
+   "at": 1798205989134,
+   "event": {
+    "type": "bid",
+    "model": "deepseek/deepseek-v4.1-flash-1214",
+    "name": "DeepSeek Flash",
+    "voice": "brisk",
+    "approach": "Compute the refund per returned piece from what the customer actually paid — (line.net - line.discount + line.tax) / quantity — and allocate any rounding remainder to the final piece so split returns add up exactly; then check invoices/reports use the same basis.",
+    "risk": "medium",
+    "items": [
+     {
+      "id": "fix-refund-basis",
+      "title": "Base refundFor() on discounted net price with consistent per-piece rounding",
+      "kind": "core",
+      "steps": 6,
+      "outputTokens": 700
+     },
+     {
+      "id": "refund-tests",
+      "title": "Add tests for discounted refunds and partially returned lines",
+      "kind": "tests",
+      "steps": 3,
+      "outputTokens": 800
+     },
+     {
+      "id": "credit-note-consistency",
+      "title": "Align credit notes and refund reporting with the new refund basis",
+      "kind": "cleanup",
+      "steps": 3,
+      "outputTokens": 400
+     }
+    ],
+    "low": 1672,
+    "mid": 2077,
+    "high": 3002,
+    "limit": 3304,
+    "prices": {
+     "input": 13000,
+     "output": 210000,
+     "cacheRead": 6000,
+     "cacheWrite": null,
+     "raised": []
+    },
+    "startBytes": 23910,
+    "bytesPerToken": 3.0734966592427617,
+    "fileBytes": 17177,
+    "calibration": {
+     "middle": 0.8135,
+     "low": 0.8046711739397664,
+     "high": 1.4446220036877688
+    }
+   }
+  },
+  {
+   "seq": 21,
+   "at": 1798205989134,
+   "event": {
+    "type": "bid",
+    "model": "openai/gpt-6.1-terra",
+    "name": "GPT-6.1 Terra",
+    "voice": "plain",
+    "approach": "Inspect pricing, returns, and credit-note flows, then calculate refunds from the discounted amount actually paid, accounting for tax and partial-return rounding. Run the existing test suite and adjust any affected expectations after checking the underlying orders.",
+    "risk": "medium",
+    "items": [
+     {
+      "id": "fix-discounted-refunds",
+      "title": "Fix refunds for discounted order lines",
+      "kind": "core",
+      "steps": 6,
+      "outputTokens": 1800
+     },
+     {
+      "id": "refund-regression-tests",
+      "title": "Add discounted and partial-return regression tests",
+      "kind": "tests",
+      "steps": 3,
+      "outputTokens": 2200
+     },
+     {
+      "id": "document-refund-rounding",
+      "title": "Document refund rounding and remainder handling",
+      "kind": "docs",
+      "steps": 1,
+      "outputTokens": 400
+     }
+    ],
+    "low": 24060,
+    "mid": 25220,
+    "high": 30340,
+    "limit": 58666,
+    "prices": {
+     "input": 1000000,
+     "output": 5000000,
+     "cacheRead": 50000,
+     "cacheWrite": 1250000,
+     "raised": [
+      {
+       "input": 2000000,
+       "output": 7500000,
+       "cacheRead": 100000,
+       "cacheWrite": 2500000,
+       "from": 272000
+      }
+     ]
+    },
+    "startBytes": 23851,
+    "bytesPerToken": 4.44206008583691,
+    "fileBytes": 17177,
+    "calibration": {
+     "middle": 0.521,
+     "low": 0.9535508637236084,
+     "high": 1.202687140115163
+    }
+   }
+  },
+  {
+   "seq": 22,
+   "at": 1798205989134,
+   "event": {
+    "type": "bid",
+    "model": "anthropic/claude-sonnet-5.6",
+    "name": "Claude Sonnet",
+    "voice": "careful",
+    "approach": "Base refundFor() on what the customer actually paid for the line (net minus coupon share plus tax), prorated by the quantity returned, with cumulative rounding so that partial returns add up exactly to the amount paid. I'd check the callers, credit notes and existing test expectations before changing anything.",
+    "risk": "medium",
+    "items": [
+     {
+      "id": "fix-refunds",
+      "title": "Fix refunds to use the discounted amount the customer paid",
+      "kind": "core",
+      "steps": 6,
+      "outputTokens": 1500
+     },
+     {
+      "id": "refund-tests",
+      "title": "Add tests for refunds on discounted and partly returned lines",
+      "kind": "tests",
+      "steps": 3,
+      "outputTokens": 1400
+     }
+    ],
+    "low": 90709,
+    "mid": 129583,
+    "high": 207333,
+    "limit": 254267,
+    "prices": {
+     "input": 2000000,
+     "output": 10000000,
+     "cacheRead": 100000,
+     "cacheWrite": 2500000,
+     "raised": []
+    },
+    "startBytes": 23633,
+    "bytesPerToken": 2.200956937799043,
+    "fileBytes": 17177,
+    "calibration": {
+     "middle": 1,
+     "low": 0.7,
+     "high": 1.6
+    }
+   }
+  },
+  {
+   "seq": 23,
+   "at": 1798205989134,
+   "event": {
+    "type": "quoted",
+    "spent": 8396
+   }
+  },
+  {
+   "seq": 24,
+   "at": 1798205989134,
+   "event": {
+    "type": "state",
+    "state": "haggling"
+   }
+  },
+  {
+   "seq": 25,
+   "at": 1798205989143,
+   "event": {
+    "type": "offer",
+    "model": "openai/gpt-6.1-terra",
+    "amount": 41066,
+    "locked": [
+     "tests"
+    ]
+   }
+  },
+  {
+   "seq": 26,
+   "at": 1798205989143,
+   "event": {
+    "type": "counter",
+    "kind": "other",
+    "choice": {
+     "model": "deepseek/deepseek-v4.1-flash-1214",
+     "name": "DeepSeek Flash",
+     "items": [
+      {
+       "id": "fix-refund-basis",
+       "title": "Base refundFor() on discounted net price with consistent per-piece rounding",
+       "kind": "core",
+       "steps": 6,
+       "outputTokens": 700
+      },
+      {
+       "id": "refund-tests",
+       "title": "Add tests for discounted refunds and partially returned lines",
+       "kind": "tests",
+       "steps": 3,
+       "outputTokens": 800
+      },
+      {
+       "id": "credit-note-consistency",
+       "title": "Align credit notes and refund reporting with the new refund basis",
+       "kind": "cleanup",
+       "steps": 3,
+       "outputTokens": 400
+      }
+     ],
+     "removed": [],
+     "quote": {
+      "low": 1672,
+      "mid": 2077,
+      "high": 3002,
+      "limit": 3304,
+      "plan": 2551
+     }
+    },
+    "lowest": null,
+    "line": "I can't do it for $0.0411. DeepSeek Flash can, for $0.0034 at most: base refundFor() on discounted net price with consistent per-piece rounding, add tests for discounted refunds and partially returned lines and align credit notes and refund reporting with the new refund basis. Nothing is left out."
+   }
+  },
+  {
+   "seq": 27,
+   "at": 1798205989146,
+   "event": {
+    "type": "offer",
+    "model": "openai/gpt-6.1-terra",
+    "amount": 49866,
+    "locked": [
+     "tests"
+    ]
+   }
+  },
+  {
+   "seq": 28,
+   "at": 1798205989146,
+   "event": {
+    "type": "counter",
+    "kind": "other",
+    "choice": {
+     "model": "deepseek/deepseek-v4.1-flash-1214",
+     "name": "DeepSeek Flash",
+     "items": [
+      {
+       "id": "fix-refund-basis",
+       "title": "Base refundFor() on discounted net price with consistent per-piece rounding",
+       "kind": "core",
+       "steps": 6,
+       "outputTokens": 700
+      },
+      {
+       "id": "refund-tests",
+       "title": "Add tests for discounted refunds and partially returned lines",
+       "kind": "tests",
+       "steps": 3,
+       "outputTokens": 800
+      },
+      {
+       "id": "credit-note-consistency",
+       "title": "Align credit notes and refund reporting with the new refund basis",
+       "kind": "cleanup",
+       "steps": 3,
+       "outputTokens": 400
+      }
+     ],
+     "removed": [],
+     "quote": {
+      "low": 1672,
+      "mid": 2077,
+      "high": 3002,
+      "limit": 3304,
+      "plan": 2551
+     }
+    },
+    "lowest": null,
+    "line": "I can't do it for $0.0499. DeepSeek Flash can, for $0.0034 at most: base refundFor() on discounted net price with consistent per-piece rounding, add tests for discounted refunds and partially returned lines and align credit notes and refund reporting with the new refund basis. Nothing is left out."
+   }
+  },
+  {
+   "seq": 29,
+   "at": 1798205989147,
+   "event": {
+    "type": "offer",
+    "model": "openai/gpt-6.1-terra",
+    "amount": 55732,
+    "locked": [
+     "tests"
+    ]
+   }
+  },
+  {
+   "seq": 30,
+   "at": 1798205989147,
+   "event": {
+    "type": "counter",
+    "kind": "less",
+    "choice": {
+     "model": "openai/gpt-6.1-terra",
+     "name": "GPT-6.1 Terra",
+     "items": [
+      {
+       "id": "fix-discounted-refunds",
+       "title": "Fix refunds for discounted order lines",
+       "kind": "core",
+       "steps": 6,
+       "outputTokens": 1800
+      },
+      {
+       "id": "refund-regression-tests",
+       "title": "Add discounted and partial-return regression tests",
+       "kind": "tests",
+       "steps": 3,
+       "outputTokens": 2200
+      }
+     ],
+     "removed": [
+      {
+       "id": "document-refund-rounding",
+       "title": "Document refund rounding and remainder handling",
+       "kind": "docs",
+       "steps": 1,
+       "outputTokens": 400
+      }
+     ],
+     "quote": {
+      "low": 21847,
+      "mid": 22900,
+      "high": 27549,
+      "limit": 54102,
+      "plan": 43953
+     }
+    },
+    "lowest": null,
+    "line": "For $0.0542 at most, I will fix refunds for discounted order lines and add discounted and partial-return regression tests. Left out: document refund rounding and remainder handling."
+   }
+  },
+  {
+   "seq": 31,
+   "at": 1798205989149,
+   "event": {
+    "type": "deal",
+    "model": "openai/gpt-6.1-terra",
+    "name": "GPT-6.1 Terra",
+    "items": [
+     {
+      "id": "fix-discounted-refunds",
+      "title": "Fix refunds for discounted order lines",
+      "kind": "core",
+      "steps": 6,
+      "outputTokens": 1800
+     },
+     {
+      "id": "refund-regression-tests",
+      "title": "Add discounted and partial-return regression tests",
+      "kind": "tests",
+      "steps": 3,
+      "outputTokens": 2200
+     }
+    ],
+    "notIncluded": [
+     "Document refund rounding and remainder handling"
+    ],
+    "limit": 54102,
+    "quote": {
+     "low": 21847,
+     "mid": 22900,
+     "high": 27549,
+     "limit": 54102,
+     "plan": 43953
+    }
+   }
+  },
+  {
+   "seq": 32,
+   "at": 1798205989149,
+   "event": {
+    "type": "state",
+    "state": "running"
+   }
+  },
+  {
+   "seq": 33,
+   "at": 1798205990148,
+   "event": {
+    "type": "checked",
+    "before": {
+     "passed": true,
+     "output": " viewer none (0.091208ms)\n✔ holds stock while an order is open, and gives it back (1.151541ms)\n✔ holds all lines or none (0.335083ms)\n✔ keeps the price an order was placed with (0.130417ms)\n✔ an order goes through its life in one direction (0.317792ms)\n✔ lists orders, newest first (0.331875ms)\n✔ warns when a product is running out (0.124209ms)\n✔ an invoice shows lines, coupon, tax and shipping (1.314167ms)\n✔ a company in another country sees that it pays the tax itself (0.192833ms)\n✔ there is no invoice before an order is paid (0.335458ms)\n✔ a credit note names what came back (0.398709ms)\n✔ writes to the customer at each important step (0.33ms)\n✔ knows for every status if the customer gets a message (0.139583ms)\n✔ adds the tax of the country (1.068125ms)\n✔ a company in another country pays no tax to us (0.114334ms)\n✔ many pieces are cheaper (0.162625ms)\n✔ a coupon is shared out over the lines, and tax comes after it (0.14475ms)\n✔ a coupon can need a minimum (0.28725ms)\n✔ shipping is free from 50 euros, after the coupon (0.065917ms)\n✔ refuses orders that make no sense (0.129834ms)\n✔ good pieces go back on the shelf, damaged ones do not (1.400542ms)\n✔ pays back the price and the tax (0.803ms)\n✔ nobody can send back more than they bought (0.421125ms)\n✔ only orders that have arrived can come back (0.24ms)\n✔ a parcel takes the pieces off the shelf (1.497833ms)\n✔ only packed orders can be sent (0.382125ms)\n✔ an order is delivered when its parcel arrives (0.200917ms)\n✔ chooses the first carrier that takes the parcel (0.059292ms)\n✔ finds a parcel by its tracking code, with or without spaces (0.159417ms)\n✔ loads what was saved, with orders of every status (6.82425ms)\n✔ goes on where it stopped (0.3025ms)\n✔ writes one letter for a status, for the scanner (0.24525ms)\n✔ reads files of version 1, from before returns (0.143083ms)\n✔ refuses files that it does not know (0.212292ms)\nℹ tests 53\nℹ suites 0\nℹ pass 53\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 712.973626\n"
+    }
+   }
+  },
+  {
+   "seq": 34,
+   "at": 1798205990154,
+   "event": {
+    "type": "meter",
+    "spent": 0,
+    "reserved": 26725,
+    "limit": 54102
+   }
+  },
+  {
+   "seq": 35,
+   "at": 1798205992471,
+   "event": {
+    "type": "meter",
+    "spent": 7916,
+    "reserved": 0,
+    "limit": 54102
+   }
+  },
+  {
+   "seq": 36,
+   "at": 1798205992473,
+   "event": {
+    "type": "step",
+    "n": 1,
+    "tool": "search",
+    "summary": "search refundFor|pricePerPiece"
+   }
+  },
+  {
+   "seq": 37,
+   "at": 1798205992595,
+   "event": {
+    "type": "tool_result",
+    "n": 1,
+    "ok": true,
+    "preview": "src/invoices.ts:6:import { pricePerPiece } from './refunds.ts';\nsrc/invoices.ts:59:        return row(`${quantity} x ${line.name}`, pricePerPiece(line) * quantity);\nsrc/invoices.ts:62:      row('We pay back', sum(received.lines.map(({ sku, quantity }) => pricePerPiece(order.lines.find((line) => line.sku === sku)!) * quantity))),\nsrc/refunds.ts:5:export const pricePerPiece = (line: OrderLine): Cent"
+   }
+  },
+  {
+   "seq": 38,
+   "at": 1798205992595,
+   "event": {
+    "type": "step",
+    "n": 1,
+    "tool": "read_file",
+    "summary": "read_file test/helpers.ts"
+   }
+  },
+  {
+   "seq": 39,
+   "at": 1798205992625,
+   "event": {
+    "type": "tool_result",
+    "n": 1,
+    "ok": true,
+    "preview": "1\timport { Depot } from '../src/depot.ts';\n2\timport type { Message } from '../src/messages.ts';\n3\timport type { Order } from '../src/orders.ts';\n4\timport { ORDER_STATUSES, type OrderStatus } from '../src/status.ts';\n5\t\n6\t/** A depot with four products and three customers. `sent` collects the messages. */\n7\texport function demoDepot() {\n8\t  const sent: Message[] = [];\n9\t  const depot = new Depot({ "
+   }
+  },
+  {
+   "seq": 40,
+   "at": 1798205992626,
+   "event": {
+    "type": "step",
+    "n": 1,
+    "tool": "read_file",
+    "summary": "read_file src/invoices.ts"
+   }
+  },
+  {
+   "seq": 41,
+   "at": 1798205992641,
+   "event": {
+    "type": "tool_result",
+    "n": 1,
+    "ok": true,
+    "preview": "1\timport type { Customers } from './customers.ts';\n2\timport { conflict } from './errors.ts';\n3\timport { format, sum, type Cents } from './money.ts';\n4\timport type { Order } from './orders.ts';\n5\timport { isTaxFree } from './pricing.ts';\n6\timport { pricePerPiece } from './refunds.ts';\n7\timport type { Return } from './returns.ts';\n8\timport { showRate, taxRate } from './tax.ts';\n9\t\n10\tconst WIDTH = 6"
+   }
+  },
+  {
+   "seq": 42,
+   "at": 1798205992642,
+   "event": {
+    "type": "step",
+    "n": 1,
+    "tool": "read_file",
+    "summary": "read_file test/papers.test.ts"
+   }
+  },
+  {
+   "seq": 43,
+   "at": 1798205992655,
+   "event": {
+    "type": "tool_result",
+    "n": 1,
+    "ok": true,
+    "preview": "1\timport assert from 'node:assert/strict';\n2\timport { test } from 'node:test';\n3\timport { messageFor } from '../src/messages.ts';\n4\timport { ORDER_STATUSES } from '../src/status.ts';\n5\timport { demoDepot, orderThatIs } from './helpers.ts';\n6\t\n7\ttest('an invoice shows lines, coupon, tax and shipping', () => {\n8\t  const { depot } = demoDepot();\n9\t  const order = orderThatIs(depot, 'paid', [{ sku: 'M"
+   }
+  },
+  {
+   "seq": 44,
+   "at": 1798205992655,
+   "event": {
+    "type": "step",
+    "n": 1,
+    "tool": "read_file",
+    "summary": "read_file src/money.ts"
+   }
+  },
+  {
+   "seq": 45,
+   "at": 1798205992665,
+   "event": {
+    "type": "tool_result",
+    "n": 1,
+    "ok": true,
+    "preview": "1\t/** Money is a whole number of cents. Only this file and `refunds.ts` may round. */\n2\texport type Cents = number;\n3\t\n4\texport function assertCents(amount: number, what = 'amount'): Cents {\n5\t  if (!Number.isSafeInteger(amount)) throw new RangeError(`${what} must be a whole number of cents, not ${amount}`);\n6\t  return amount;\n7\t}\n8\t\n9\texport const sum = (amounts: Iterable<Cents>): Cents => {\n10\t "
+   }
+  },
+  {
+   "seq": 46,
+   "at": 1798205992666,
+   "event": {
+    "type": "meter",
+    "spent": 7916,
+    "reserved": 21057,
+    "limit": 54102
+   }
+  },
+  {
+   "seq": 47,
+   "at": 1798205996268,
+   "event": {
+    "type": "meter",
+    "spent": 13850,
+    "reserved": 0,
+    "limit": 54102
+   }
+  },
+  {
+   "seq": 48,
+   "at": 1798205996269,
+   "event": {
+    "type": "step",
+    "n": 2,
+    "tool": "edit_file",
+    "summary": "edit_file src/refunds.ts"
+   }
+  },
+  {
+   "seq": 49,
+   "at": 1798205996335,
+   "event": {
+    "type": "diff",
+    "patch": "diff --git a/src/refunds.ts b/src/refunds.ts\nindex d0b16e5..39fdd7c 100644\n--- a/src/refunds.ts\n+++ b/src/refunds.ts\n@@ -1,8 +1,8 @@\n import type { Cents } from './money.ts';\n import type { OrderLine } from './pricing.ts';\n \n-/** What one piece costs, tax included. */\n-export const pricePerPiece = (line: OrderLine): Cents => line.price + Math.round(line.tax / line.quantity);\n-\n /** What to pay back for some pieces of a line. */\n-export const refundFor = (line: OrderLine, quantity: number): Cents => pricePerPiece(line) * quantity;\n+export function refundFor(line: OrderLine, quantity: number, before = 0): Cents {\n+  const paid = line.net - line.discount + line.tax;\n+  return Math.round(paid * (before + quantity) / line.quantity) - Math.round(paid * before / line.quantity);\n+}\n",
+    "files": [
+     {
+      "path": "src/refunds.ts",
+      "added": 4,
+      "removed": 4
+     }
+    ]
+   }
+  },
+  {
+   "seq": 50,
+   "at": 1798205996335,
+   "event": {
+    "type": "tool_result",
+    "n": 2,
+    "ok": true,
+    "preview": "Edited src/refunds.ts at line 4."
+   }
+  },
+  {
+   "seq": 51,
+   "at": 1798205996336,
+   "event": {
+    "type": "meter",
+    "spent": 13850,
+    "reserved": 18197,
+    "limit": 54102
+   }
+  },
+  {
+   "seq": 52,
+   "at": 1798205997901,
+   "event": {
+    "type": "meter",
+    "spent": 14859,
+    "reserved": 0,
+    "limit": 54102
+   }
+  },
+  {
+   "seq": 53,
+   "at": 1798205997903,
+   "event": {
+    "type": "step",
+    "n": 3,
+    "tool": "edit_file",
+    "summary": "edit_file src/returns.ts"
+   }
+  },
+  {
+   "seq": 54,
+   "at": 1798205997984,
+   "event": {
+    "type": "diff",
+    "patch": "diff --git a/src/refunds.ts b/src/refunds.ts\nindex d0b16e5..39fdd7c 100644\n--- a/src/refunds.ts\n+++ b/src/refunds.ts\n@@ -1,8 +1,8 @@\n import type { Cents } from './money.ts';\n import type { OrderLine } from './pricing.ts';\n \n-/** What one piece costs, tax included. */\n-export const pricePerPiece = (line: OrderLine): Cents => line.price + Math.round(line.tax / line.quantity);\n-\n /** What to pay back for some pieces of a line. */\n-export const refundFor = (line: OrderLine, quantity: number): Cents => pricePerPiece(line) * quantity;\n+export function refundFor(line: OrderLine, quantity: number, before = 0): Cents {\n+  const paid = line.net - line.discount + line.tax;\n+  return Math.round(paid * (before + quantity) / line.quantity) - Math.round(paid * before / line.quantity);\n+}\ndiff --git a/src/returns.ts b/src/returns.ts\nindex ed15216..b44b460 100644\n--- a/src/returns.ts\n+++ b/src/returns.ts\n@@ -67,7 +67,7 @@ export class Returns {\n     if (!Number.isSafeInteger(quantity) || quantity < 1) throw invalid(`${quantity} is not a quantity`);\n     const before = this.returned(order.id, sku);\n     if (before + quantity > line.quantity) throw invalid(`Only ${line.quantity - before} pieces of ${sku} can still come back`);\n-    return { sku, quantity, condition, refund: refundFor(line, quantity) };\n+    return { sku, quantity, condition, refund: refundFor(line, quantity, before) };\n   }\n \n   dump(): Return[] {\n",
+    "files": [
+     {
+      "path": "src/refunds.ts",
+      "added": 4,
+      "removed": 4
+     },
+     {
+      "path": "src/returns.ts",
+      "added": 1,
+      "removed": 1
+     }
+    ]
+   }
+  },
+  {
+   "seq": 55,
+   "at": 1798205997984,
+   "event": {
+    "type": "tool_result",
+    "n": 3,
+    "ok": true,
+    "preview": "Edited src/returns.ts at line 70."
+   }
+  },
+  {
+   "seq": 56,
+   "at": 1798205997985,
+   "event": {
+    "type": "meter",
+    "spent": 14859,
+    "reserved": 17569,
+    "limit": 54102
+   }
+  },
+  {
+   "seq": 57,
+   "at": 1798205999880,
+   "event": {
+    "type": "meter",
+    "spent": 15646,
+    "reserved": 0,
+    "limit": 54102
+   }
+  },
+  {
+   "seq": 58,
+   "at": 1798205999882,
+   "event": {
+    "type": "step",
+    "n": 4,
+    "tool": "edit_file",
+    "summary": "edit_file src/invoices.ts"
+   }
+  },
+  {
+   "seq": 59,
+   "at": 1798205999962,
+   "event": {
+    "type": "diff",
+    "patch": "diff --git a/src/invoices.ts b/src/invoices.ts\nindex 31fb43e..200ad14 100644\n--- a/src/invoices.ts\n+++ b/src/invoices.ts\n@@ -3,7 +3,6 @@ import { conflict } from './errors.ts';\n import { format, sum, type Cents } from './money.ts';\n import type { Order } from './orders.ts';\n import { isTaxFree } from './pricing.ts';\n-import { pricePerPiece } from './refunds.ts';\n import type { Return } from './returns.ts';\n import { showRate, taxRate } from './tax.ts';\n \ndiff --git a/src/refunds.ts b/src/refunds.ts\nindex d0b16e5..39fdd7c 100644\n--- a/src/refunds.ts\n+++ b/src/refunds.ts\n@@ -1,8 +1,8 @@\n import type { Cents } from './money.ts';\n import type { OrderLine } from './pricing.ts';\n \n-/** What one piece costs, tax included. */\n-export const pricePerPiece = (line: OrderLine): Cents => line.price + Math.round(line.tax / line.quantity);\n-\n /** What to pay back for some pieces of a line. */\n-export const refundFor = (line: OrderLine, quantity: number): Cents => pricePerPiece(line) * quantity;\n+export function refundFor(line: OrderLine, quantity: number, before = 0): Cents {\n+  const paid = line.net - line.discount + line.tax;\n+  return Math.round(paid * (before + quantity) / line.quantity) - Math.round(paid * before / line.quantity);\n+}\ndiff --git a/src/returns.ts b/src/returns.ts\nindex ed15216..b44b460 100644\n--- a/src/returns.ts\n+++ b/src/returns.ts\n@@ -67,7 +67,7 @@ export class Returns {\n     if (!Number.isSafeInteger(quantity) || quantity < 1) throw invalid(`${quantity} is not a quantity`);\n     const before = this.returned(order.id, sku);\n     if (before + quantity > line.quantity) throw invalid(`Only ${line.quantity - before} pieces of ${sku} can still come back`);\n-    return { sku, quantity, condition, refund: refundFor(line, quantity) };\n+    return { sku, quantity, condition, refund: refundFor(line, quantity, before) };\n   }\n \n   dump(): Return[] {\n",
+    "files": [
+     {
+      "path": "src/invoices.ts",
+      "added": 0,
+      "removed": 1
+     },
+     {
+      "path": "src/refunds.ts",
+      "added": 4,
+      "removed": 4
+     },
+     {
+      "path": "src/returns.ts",
+      "added": 1,
+      "removed": 1
+     }
+    ]
+   }
+  },
+  {
+   "seq": 60,
+   "at": 1798205999962,
+   "event": {
+    "type": "tool_result",
+    "n": 4,
+    "ok": true,
+    "preview": "Edited src/invoices.ts at line 6."
+   }
+  },
+  {
+   "seq": 61,
+   "at": 1798205999963,
+   "event": {
+    "type": "wrap_up",
+    "calls": 8
+   }
+  },
+  {
+   "seq": 62,
+   "at": 1798205999963,
+   "event": {
+    "type": "meter",
+    "spent": 15646,
+    "reserved": 38454,
+    "limit": 54102
+   }
+  },
+  {
+   "seq": 63,
+   "at": 1798206003438,
+   "event": {
+    "type": "meter",
+    "spent": 17291,
+    "reserved": 0,
+    "limit": 54102
+   }
+  },
+  {
+   "seq": 64,
+   "at": 1798206003439,
+   "event": {
+    "type": "step",
+    "n": 5,
+    "tool": "edit_file",
+    "summary": "edit_file src/invoices.ts"
+   }
+  },
+  {
+   "seq": 65,
+   "at": 1798206003501,
+   "event": {
+    "type": "diff",
+    "patch": "diff --git a/src/invoices.ts b/src/invoices.ts\nindex 31fb43e..1024e95 100644\n--- a/src/invoices.ts\n+++ b/src/invoices.ts\n@@ -3,7 +3,6 @@ import { conflict } from './errors.ts';\n import { format, sum, type Cents } from './money.ts';\n import type { Order } from './orders.ts';\n import { isTaxFree } from './pricing.ts';\n-import { pricePerPiece } from './refunds.ts';\n import type { Return } from './returns.ts';\n import { showRate, taxRate } from './tax.ts';\n \n@@ -54,12 +53,12 @@ export class Invoices {\n       customer.name,\n       `For invoice ${order.id}`,\n       '-'.repeat(WIDTH),\n-      ...received.lines.map(({ sku, quantity }) => {\n+      ...received.lines.map(({ sku, quantity, refund }) => {\n         const line = order.lines.find((entry) => entry.sku === sku)!;\n-        return row(`${quantity} x ${line.name}`, pricePerPiece(line) * quantity);\n+        return row(`${quantity} x ${line.name}`, refund);\n       }),\n       '-'.repeat(WIDTH),\n-      row('We pay back', sum(received.lines.map(({ sku, quantity }) => pricePerPiece(order.lines.find((line) => line.sku === sku)!) * quantity))),\n+      row('We pay back', received.refund),\n     ].join('\\n');\n   }\n \ndiff --git a/src/refunds.ts b/src/refunds.ts\nindex d0b16e5..39fdd7c 100644\n--- a/src/refunds.ts\n+++ b/src/refunds.ts\n@@ -1,8 +1,8 @@\n import type { Cents } from './money.ts';\n import type { OrderLine } from './pricing.ts';\n \n-/** What one piece costs, tax included. */\n-export const pricePerPiece = (line: OrderLine): Cents => line.price + Math.round(line.tax / line.quantity);\n-\n /** What to pay back for some pieces of a line. */\n-export const refundFor = (line: OrderLine, quantity: number): Cents => pricePerPiece(line) * quantity;\n+export function refundFor(line: OrderLine, quantity: number, before = 0): Cents {\n+  const paid = line.net - line.discount + line.tax;\n+  return Math.round(paid * (before + quantity) / line.quantity) - Math.round(paid * before / line.quantity);\n+}\ndiff --git a/src/returns.ts b/src/returns.ts\nindex ed15216..b44b460 100644\n--- a/src/returns.ts\n+++ b/src/returns.ts\n@@ -67,7 +67,7 @@ export class Returns {\n     if (!Number.isSafeInteger(quantity) || quantity < 1) throw invalid(`${quantity} is not a quantity`);\n     const before = this.returned(order.id, sku);\n     if (before + quantity > line.quantity) throw invalid(`Only ${line.quantity - before} pieces of ${sku} can still come back`);\n-    return { sku, quantity, condition, refund: refundFor(line, quantity) };\n+    return { sku, quantity, condition, refund: refundFor(line, quantity, before) };\n   }\n \n   dump(): Return[] {\n",
+    "files": [
+     {
+      "path": "src/invoices.ts",
+      "added": 3,
+      "removed": 4
+     },
+     {
+      "path": "src/refunds.ts",
+      "added": 4,
+      "removed": 4
+     },
+     {
+      "path": "src/returns.ts",
+      "added": 1,
+      "removed": 1
+     }
+    ]
+   }
+  },
+  {
+   "seq": 66,
+   "at": 1798206003502,
+   "event": {
+    "type": "tool_result",
+    "n": 5,
+    "ok": true,
+    "preview": "Edited src/invoices.ts at line 56."
+   }
+  },
+  {
+   "seq": 67,
+   "at": 1798206003502,
+   "event": {
+    "type": "meter",
+    "spent": 17291,
+    "reserved": 36810,
+    "limit": 54102
+   }
+  },
+  {
+   "seq": 68,
+   "at": 1798206009879,
+   "event": {
+    "type": "meter",
+    "spent": 20426,
+    "reserved": 0,
+    "limit": 54102
+   }
+  },
+  {
+   "seq": 69,
+   "at": 1798206009881,
+   "event": {
+    "type": "step",
+    "n": 6,
+    "tool": "edit_file",
+    "summary": "edit_file test/returns.test.ts"
+   }
+  },
+  {
+   "seq": 70,
+   "at": 1798206009962,
+   "event": {
+    "type": "diff",
+    "patch": "diff --git a/src/invoices.ts b/src/invoices.ts\nindex 31fb43e..1024e95 100644\n--- a/src/invoices.ts\n+++ b/src/invoices.ts\n@@ -3,7 +3,6 @@ import { conflict } from './errors.ts';\n import { format, sum, type Cents } from './money.ts';\n import type { Order } from './orders.ts';\n import { isTaxFree } from './pricing.ts';\n-import { pricePerPiece } from './refunds.ts';\n import type { Return } from './returns.ts';\n import { showRate, taxRate } from './tax.ts';\n \n@@ -54,12 +53,12 @@ export class Invoices {\n       customer.name,\n       `For invoice ${order.id}`,\n       '-'.repeat(WIDTH),\n-      ...received.lines.map(({ sku, quantity }) => {\n+      ...received.lines.map(({ sku, quantity, refund }) => {\n         const line = order.lines.find((entry) => entry.sku === sku)!;\n-        return row(`${quantity} x ${line.name}`, pricePerPiece(line) * quantity);\n+        return row(`${quantity} x ${line.name}`, refund);\n       }),\n       '-'.repeat(WIDTH),\n-      row('We pay back', sum(received.lines.map(({ sku, quantity }) => pricePerPiece(order.lines.find((line) => line.sku === sku)!) * quantity))),\n+      row('We pay back', received.refund),\n     ].join('\\n');\n   }\n \ndiff --git a/src/refunds.ts b/src/refunds.ts\nindex d0b16e5..39fdd7c 100644\n--- a/src/refunds.ts\n+++ b/src/refunds.ts\n@@ -1,8 +1,8 @@\n import type { Cents } from './money.ts';\n import type { OrderLine } from './pricing.ts';\n \n-/** What one piece costs, tax included. */\n-export const pricePerPiece = (line: OrderLine): Cents => line.price + Math.round(line.tax / line.quantity);\n-\n /** What to pay back for some pieces of a line. */\n-export const refundFor = (line: OrderLine, quantity: number): Cents => pricePerPiece(line) * quantity;\n+export function refundFor(line: OrderLine, quantity: number, before = 0): Cents {\n+  const paid = line.net - line.discount + line.tax;\n+  return Math.round(paid * (before + quantity) / line.quantity) - Math.round(paid * before / line.quantity);\n+}\ndiff --git a/src/returns.ts b/src/returns.ts\nindex ed15216..b44b460 100644\n--- a/src/returns.ts\n+++ b/src/returns.ts\n@@ -67,7 +67,7 @@ export class Returns {\n     if (!Number.isSafeInteger(quantity) || quantity < 1) throw invalid(`${quantity} is not a quantity`);\n     const before = this.returned(order.id, sku);\n     if (before + quantity > line.quantity) throw invalid(`Only ${line.quantity - before} pieces of ${sku} can still come back`);\n-    return { sku, quantity, condition, refund: refundFor(line, quantity) };\n+    return { sku, quantity, condition, refund: refundFor(line, quantity, before) };\n   }\n \n   dump(): Return[] {\ndiff --git a/test/returns.test.ts b/test/returns.test.ts\nindex 1bd7c3e..e6dc165 100644\n--- a/test/returns.test.ts\n+++ b/test/returns.test.ts\n@@ -17,6 +17,29 @@ test('pays back the price and the tax', () => {\n   assert.equal(depot.returns.receive(order.id, [{ sku: 'MUG-01', quantity: 1 }]).refund, 1_500);\n });\n \n+test('refunds coupon shares and quantity discounts with their tax', () => {\n+  const { depot } = demoDepot();\n+  const order = orderThatIs(depot, 'delivered', [{ sku: 'MUG-01', quantity: 10 }, { sku: 'TEA-10', quantity: 1 }], 'C1', 'TENOFF');\n+  for (const line of order.lines) {\n+    const returned = depot.returns.receive(order.id, [{ sku: line.sku, quantity: line.quantity }]);\n+    assert.equal(returned.refund, line.net - line.discount + line.tax);\n+  }\n+  assert.equal(order.lines[0]!.net, 11_875);\n+  assert.ok(order.lines.every((line) => line.discount > 0));\n+});\n+\n+test('partial returns add up to the amount paid and credit notes match', () => {\n+  const { depot } = demoDepot();\n+  const order = orderThatIs(depot, 'delivered', [{ sku: 'BOOK-22', quantity: 3 }], 'C1', 'FIVER');\n+  const line = order.lines[0]!;\n+  const returns = [1, 1, 1].map((quantity) => depot.returns.receive(order.id, [{ sku: line.sku, quantity }]));\n+  assert.deepEqual(returns.map((entry) => entry.refund), [1634, 1635, 1634]);\n+  assert.equal(returns.reduce((total, entry) => total + entry.refund, 0), line.net - line.discount + line.tax);\n+  const note = depot.invoices.creditNote(order, returns[1]!);\n+  assert.match(note, /1 x All about tea +16\\.35/);\n+  assert.match(note, /We pay back +16\\.35/);\n+});\n+\n test('nobody can send back more than they bought', () => {\n   const { depot } = demoDepot();\n   const order = orderThatIs(depot, 'delivered');\n",
+    "files": [
+     {
+      "path": "src/invoices.ts",
+      "added": 3,
+      "removed": 4
+     },
+     {
+      "path": "src/refunds.ts",
+      "added": 4,
+      "removed": 4
+     },
+     {
+      "path": "src/returns.ts",
+      "added": 1,
+      "removed": 1
+     },
+     {
+      "path": "test/returns.test.ts",
+      "added": 23,
+      "removed": 0
+     }
+    ]
+   }
+  },
+  {
+   "seq": 71,
+   "at": 1798206009962,
+   "event": {
+    "type": "tool_result",
+    "n": 6,
+    "ok": true,
+    "preview": "Edited test/returns.test.ts at line 20."
+   }
+  },
+  {
+   "seq": 72,
+   "at": 1798206009962,
+   "event": {
+    "type": "meter",
+    "spent": 20426,
+    "reserved": 33674,
+    "limit": 54102
+   }
+  },
+  {
+   "seq": 73,
+   "at": 1798206010357,
+   "event": {
+    "type": "meter",
+    "spent": 20426,
+    "reserved": 0,
+    "limit": 54102
+   }
+  },
+  {
+   "seq": 74,
+   "at": 1798206010360,
+   "event": {
+    "type": "waiting",
+    "seconds": 50,
+    "attempt": 1,
+    "why": "A limit on requests is reached. It starts again at 2026-12-25 13:41:00 UTC. (Rate limit exceeded: new-account-rpm/openai/gpt-6.1-terra-20261026. Rate limit reached: new accounts are limited to 20 requests per minute for this model. Please retry shortly.)"
+   }
+  },
+  {
+   "seq": 75,
+   "at": 1798206060011,
+   "event": {
+    "type": "meter",
+    "spent": 20426,
+    "reserved": 33674,
+    "limit": 54102
+   }
+  },
+  {
+   "seq": 76,
+   "at": 1798206061628,
+   "event": {
+    "type": "meter",
+    "spent": 21650,
+    "reserved": 0,
+    "limit": 54102
+   }
+  },
+  {
+   "seq": 77,
+   "at": 1798206061630,
+   "event": {
+    "type": "step",
+    "n": 7,
+    "tool": "run_command",
+    "summary": "run_command npm test"
+   }
+  },
+  {
+   "seq": 78,
+   "at": 1798206062646,
+   "event": {
+    "type": "tool_result",
+    "n": 7,
+    "ok": true,
+    "preview": "Exit code 0.\n\n> test\n> node --test\n\n✔ takes an order from the clerk to the customer (1.797167ms)\n✔ says no to the wrong role (0.21525ms)\n✔ explains what is wrong with a request (0.421084ms)\n✔ finds products and orders (4.141209ms)\n✔ the audit log can be searched by id (0.30375ms)\n✔ the command line prints reports (0.590333ms)\n✔ test/helpers.ts (67.547083ms)\n✔ shows and reads amounts (0.47675ms)\n✔ "
+   }
+  },
+  {
+   "seq": 79,
+   "at": 1798206062646,
+   "event": {
+    "type": "meter",
+    "spent": 21650,
+    "reserved": 32452,
+    "limit": 54102
+   }
+  },
+  {
+   "seq": 80,
+   "at": 1798206065119,
+   "event": {
+    "type": "meter",
+    "spent": 23960,
+    "reserved": 0,
+    "limit": 54102
+   }
+  },
+  {
+   "seq": 81,
+   "at": 1798206065121,
+   "event": {
+    "type": "step",
+    "n": 8,
+    "tool": "finish",
+    "summary": "finish"
+   }
+  },
+  {
+   "seq": 82,
+   "at": 1798206065124,
+   "event": {
+    "type": "tool_result",
+    "n": 8,
+    "ok": true,
+    "preview": "Job ended."
+   }
+  },
+  {
+   "seq": 83,
+   "at": 1798206066211,
+   "event": {
+    "type": "checked",
+    "before": {
+     "passed": true,
+     "output": " viewer none (0.091208ms)\n✔ holds stock while an order is open, and gives it back (1.151541ms)\n✔ holds all lines or none (0.335083ms)\n✔ keeps the price an order was placed with (0.130417ms)\n✔ an order goes through its life in one direction (0.317792ms)\n✔ lists orders, newest first (0.331875ms)\n✔ warns when a product is running out (0.124209ms)\n✔ an invoice shows lines, coupon, tax and shipping (1.314167ms)\n✔ a company in another country sees that it pays the tax itself (0.192833ms)\n✔ there is no invoice before an order is paid (0.335458ms)\n✔ a credit note names what came back (0.398709ms)\n✔ writes to the customer at each important step (0.33ms)\n✔ knows for every status if the customer gets a message (0.139583ms)\n✔ adds the tax of the country (1.068125ms)\n✔ a company in another country pays no tax to us (0.114334ms)\n✔ many pieces are cheaper (0.162625ms)\n✔ a coupon is shared out over the lines, and tax comes after it (0.14475ms)\n✔ a coupon can need a minimum (0.28725ms)\n✔ shipping is free from 50 euros, after the coupon (0.065917ms)\n✔ refuses orders that make no sense (0.129834ms)\n✔ good pieces go back on the shelf, damaged ones do not (1.400542ms)\n✔ pays back the price and the tax (0.803ms)\n✔ nobody can send back more than they bought (0.421125ms)\n✔ only orders that have arrived can come back (0.24ms)\n✔ a parcel takes the pieces off the shelf (1.497833ms)\n✔ only packed orders can be sent (0.382125ms)\n✔ an order is delivered when its parcel arrives (0.200917ms)\n✔ chooses the first carrier that takes the parcel (0.059292ms)\n✔ finds a parcel by its tracking code, with or without spaces (0.159417ms)\n✔ loads what was saved, with orders of every status (6.82425ms)\n✔ goes on where it stopped (0.3025ms)\n✔ writes one letter for a status, for the scanner (0.24525ms)\n✔ reads files of version 1, from before returns (0.143083ms)\n✔ refuses files that it does not know (0.212292ms)\nℹ tests 53\nℹ suites 0\nℹ pass 53\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 712.973626\n"
+    },
+    "after": {
+     "passed": true,
+     "output": "ed with (0.121041ms)\n✔ an order goes through its life in one direction (0.34075ms)\n✔ lists orders, newest first (0.402417ms)\n✔ warns when a product is running out (0.135917ms)\n✔ an invoice shows lines, coupon, tax and shipping (1.600834ms)\n✔ a company in another country sees that it pays the tax itself (0.197959ms)\n✔ there is no invoice before an order is paid (0.360416ms)\n✔ a credit note names what came back (0.391959ms)\n✔ writes to the customer at each important step (0.32275ms)\n✔ knows for every status if the customer gets a message (0.150583ms)\n✔ adds the tax of the country (1.377125ms)\n✔ a company in another country pays no tax to us (0.134458ms)\n✔ many pieces are cheaper (0.198666ms)\n✔ a coupon is shared out over the lines, and tax comes after it (0.172292ms)\n✔ a coupon can need a minimum (0.320542ms)\n✔ shipping is free from 50 euros, after the coupon (0.071333ms)\n✔ refuses orders that make no sense (0.127583ms)\n✔ good pieces go back on the shelf, damaged ones do not (1.398125ms)\n✔ pays back the price and the tax (0.204417ms)\n✔ refunds coupon shares and quantity discounts with their tax (0.295459ms)\n✔ partial returns add up to the amount paid and credit notes match (0.771625ms)\n✔ nobody can send back more than they bought (0.343916ms)\n✔ only orders that have arrived can come back (0.304792ms)\n✔ a parcel takes the pieces off the shelf (1.730208ms)\n✔ only packed orders can be sent (0.366542ms)\n✔ an order is delivered when its parcel arrives (0.201583ms)\n✔ chooses the first carrier that takes the parcel (0.065625ms)\n✔ finds a parcel by its tracking code, with or without spaces (0.164667ms)\n✔ loads what was saved, with orders of every status (5.840291ms)\n✔ goes on where it stopped (0.25175ms)\n✔ writes one letter for a status, for the scanner (0.218166ms)\n✔ reads files of version 1, from before returns (0.119875ms)\n✔ refuses files that it does not know (0.189583ms)\nℹ tests 55\nℹ suites 0\nℹ pass 55\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 758.040792\n"
+    }
+   }
+  },
+  {
+   "seq": 84,
+   "at": 1798206066211,
+   "event": {
+    "type": "diff",
+    "patch": "diff --git a/src/invoices.ts b/src/invoices.ts\nindex 31fb43e..1024e95 100644\n--- a/src/invoices.ts\n+++ b/src/invoices.ts\n@@ -3,7 +3,6 @@ import { conflict } from './errors.ts';\n import { format, sum, type Cents } from './money.ts';\n import type { Order } from './orders.ts';\n import { isTaxFree } from './pricing.ts';\n-import { pricePerPiece } from './refunds.ts';\n import type { Return } from './returns.ts';\n import { showRate, taxRate } from './tax.ts';\n \n@@ -54,12 +53,12 @@ export class Invoices {\n       customer.name,\n       `For invoice ${order.id}`,\n       '-'.repeat(WIDTH),\n-      ...received.lines.map(({ sku, quantity }) => {\n+      ...received.lines.map(({ sku, quantity, refund }) => {\n         const line = order.lines.find((entry) => entry.sku === sku)!;\n-        return row(`${quantity} x ${line.name}`, pricePerPiece(line) * quantity);\n+        return row(`${quantity} x ${line.name}`, refund);\n       }),\n       '-'.repeat(WIDTH),\n-      row('We pay back', sum(received.lines.map(({ sku, quantity }) => pricePerPiece(order.lines.find((line) => line.sku === sku)!) * quantity))),\n+      row('We pay back', received.refund),\n     ].join('\\n');\n   }\n \ndiff --git a/src/refunds.ts b/src/refunds.ts\nindex d0b16e5..39fdd7c 100644\n--- a/src/refunds.ts\n+++ b/src/refunds.ts\n@@ -1,8 +1,8 @@\n import type { Cents } from './money.ts';\n import type { OrderLine } from './pricing.ts';\n \n-/** What one piece costs, tax included. */\n-export const pricePerPiece = (line: OrderLine): Cents => line.price + Math.round(line.tax / line.quantity);\n-\n /** What to pay back for some pieces of a line. */\n-export const refundFor = (line: OrderLine, quantity: number): Cents => pricePerPiece(line) * quantity;\n+export function refundFor(line: OrderLine, quantity: number, before = 0): Cents {\n+  const paid = line.net - line.discount + line.tax;\n+  return Math.round(paid * (before + quantity) / line.quantity) - Math.round(paid * before / line.quantity);\n+}\ndiff --git a/src/returns.ts b/src/returns.ts\nindex ed15216..b44b460 100644\n--- a/src/returns.ts\n+++ b/src/returns.ts\n@@ -67,7 +67,7 @@ export class Returns {\n     if (!Number.isSafeInteger(quantity) || quantity < 1) throw invalid(`${quantity} is not a quantity`);\n     const before = this.returned(order.id, sku);\n     if (before + quantity > line.quantity) throw invalid(`Only ${line.quantity - before} pieces of ${sku} can still come back`);\n-    return { sku, quantity, condition, refund: refundFor(line, quantity) };\n+    return { sku, quantity, condition, refund: refundFor(line, quantity, before) };\n   }\n \n   dump(): Return[] {\ndiff --git a/test/returns.test.ts b/test/returns.test.ts\nindex 1bd7c3e..e6dc165 100644\n--- a/test/returns.test.ts\n+++ b/test/returns.test.ts\n@@ -17,6 +17,29 @@ test('pays back the price and the tax', () => {\n   assert.equal(depot.returns.receive(order.id, [{ sku: 'MUG-01', quantity: 1 }]).refund, 1_500);\n });\n \n+test('refunds coupon shares and quantity discounts with their tax', () => {\n+  const { depot } = demoDepot();\n+  const order = orderThatIs(depot, 'delivered', [{ sku: 'MUG-01', quantity: 10 }, { sku: 'TEA-10', quantity: 1 }], 'C1', 'TENOFF');\n+  for (const line of order.lines) {\n+    const returned = depot.returns.receive(order.id, [{ sku: line.sku, quantity: line.quantity }]);\n+    assert.equal(returned.refund, line.net - line.discount + line.tax);\n+  }\n+  assert.equal(order.lines[0]!.net, 11_875);\n+  assert.ok(order.lines.every((line) => line.discount > 0));\n+});\n+\n+test('partial returns add up to the amount paid and credit notes match', () => {\n+  const { depot } = demoDepot();\n+  const order = orderThatIs(depot, 'delivered', [{ sku: 'BOOK-22', quantity: 3 }], 'C1', 'FIVER');\n+  const line = order.lines[0]!;\n+  const returns = [1, 1, 1].map((quantity) => depot.returns.receive(order.id, [{ sku: line.sku, quantity }]));\n+  assert.deepEqual(returns.map((entry) => entry.refund), [1634, 1635, 1634]);\n+  assert.equal(returns.reduce((total, entry) => total + entry.refund, 0), line.net - line.discount + line.tax);\n+  const note = depot.invoices.creditNote(order, returns[1]!);\n+  assert.match(note, /1 x All about tea +16\\.35/);\n+  assert.match(note, /We pay back +16\\.35/);\n+});\n+\n test('nobody can send back more than they bought', () => {\n   const { depot } = demoDepot();\n   const order = orderThatIs(depot, 'delivered');\n",
+    "files": [
+     {
+      "path": "src/invoices.ts",
+      "added": 3,
+      "removed": 4
+     },
+     {
+      "path": "src/refunds.ts",
+      "added": 4,
+      "removed": 4
+     },
+     {
+      "path": "src/returns.ts",
+      "added": 1,
+      "removed": 1
+     },
+     {
+      "path": "test/returns.test.ts",
+      "added": 23,
+      "removed": 0
+     }
+    ]
+   }
+  },
+  {
+   "seq": 85,
+   "at": 1798206066211,
+   "event": {
+    "type": "receipt",
+    "receipt": {
+     "items": [
+      {
+       "title": "Fix refunds for discounted order lines",
+       "status": "done",
+       "note": "Refunds use the paid line total and account for previous returns; credit notes match recorded refunds. npm test passed."
+      },
+      {
+       "title": "Add discounted and partial-return regression tests",
+       "status": "done",
+       "note": "Added coupon, quantity-discount, tax, partial-return and credit-note coverage. npm test passed."
+      }
+     ],
+     "notIncluded": [
+      "Document refund rounding and remainder handling"
+     ],
+     "tests": {
+      "before": true,
+      "after": true,
+      "verdict": "Tests pass"
+     },
+     "summary": "Fixed discounted refunds and made credit notes use recorded refund amounts. Added regression coverage for discounts and partial returns.",
+     "endedEarly": null,
+     "steps": 8,
+     "quoteCost": 8396,
+     "workCost": 23960,
+     "total": 32356,
+     "limit": 54102,
+     "left": 30142,
+     "likely": {
+      "low": 21847,
+      "mid": 22900,
+      "high": 27549,
+      "limit": 54102,
+      "plan": 43953
+     },
+     "reserveMisses": 0,
+     "tools": {
+      "search": 1,
+      "read_file": 4,
+      "edit_file": 5,
+      "run_command": 1,
+      "finish": 1
+     },
+     "testPrices": false
+    }
+   }
+  },
+  {
+   "seq": 86,
+   "at": 1798206066211,
+   "event": {
+    "type": "state",
+    "state": "review"
+   }
+  }
+ ]
+}

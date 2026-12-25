@@ -2,21 +2,37 @@ import { create } from 'zustand';
 import type { NumberedEvent } from '@lowball/core/events.ts';
 import { USD, type Currency } from '@lowball/core/money.ts';
 import { addEvents, EMPTY_VIEW, type JobView } from '@lowball/core/view.ts';
-import { post, socketUrl } from './api.ts';
+
+/** Where the events of a job come from, and where a click goes: the server, or a recording. */
+export type Driver = {
+  /** Shows a job until the returned function is called. */
+  follow: (jobId: string, screen: Screen) => () => void;
+  /** Sends one click. The answer comes back as events. Throws with words for the user. */
+  act: (jobId: string, path: string, body: unknown, screen: Screen) => Promise<void>;
+};
+export type Link = 'loading' | 'open' | 'lost' | 'missing';
+export type Screen = {
+  view: () => JobView;
+  add: (events: NumberedEvent[]) => void;
+  /** Starts again with nothing on the screen. Only a recording does this. */
+  clear: () => void;
+  link: (link: Link) => void;
+};
 
 type State = {
   jobId: string | null;
   /** Built from the events of the job and nothing else. */
   view: JobView;
-  link: 'loading' | 'open' | 'lost' | 'missing';
+  link: Link;
   /** Why the last click did not work. */
   error: string | null;
   sending: boolean;
+  /** This is a recording, so there is nothing to stop, to pay or to apply. */
+  recorded: boolean;
   currency: Currency;
   rupeesPerDollar: number;
 
   open: (jobId: string | null) => void;
-  /** Sends one click. The answer comes back as events. */
   act: (path: string, body?: unknown) => Promise<boolean>;
   setCurrency: (code: Currency['code']) => void;
   setRate: (rupeesPerDollar: number) => void;
@@ -30,51 +46,44 @@ const DEFAULT_RATE = 93;
 const savedRate = Number(localStorage.getItem(RATE)) || DEFAULT_RATE;
 const currencyOf = (code: string | null, rupeesPerDollar: number): Currency => (code === 'inr' ? { code: 'inr', rupeesPerDollar } : USD);
 
-let socket: WebSocket | null = null;
-let retry: ReturnType<typeof setTimeout> | undefined;
+let driver: Driver;
+let leave: (() => void) | null = null;
+
+/** Once, before the first screen. */
+export function setDriver(next: Driver, options: { recorded: boolean }): void {
+  driver = next;
+  useLowball.setState({ recorded: options.recorded });
+}
 
 export const useLowball = create<State>((set, now) => {
-  function connect(jobId: string, tries = 0) {
-    // The number of the last event we saw, so nothing is missed and nothing comes twice.
-    const mine = new WebSocket(socketUrl(jobId, now().view.seq));
-    socket = mine;
-    let waiting: NumberedEvent[] = [];
-    mine.onopen = () => { tries = 0; set({ link: 'open' }); };
-    mine.onmessage = ({ data }) => {
-      waiting.push(JSON.parse(String(data)) as NumberedEvent);
-      // A reload brings hundreds of events at once. Show them together.
-      if (waiting.length === 1) queueMicrotask(() => {
-        const events = waiting;
-        waiting = [];
-        if (socket === mine) set({ view: addEvents(now().view, events) });
-      });
+  /** What a driver may change. It goes quiet when the user has moved on to another job. */
+  const screenOf = (jobId: string): Screen => {
+    const mine = (change: () => void) => { if (now().jobId === jobId) change(); };
+    return {
+      view: () => now().view,
+      add: (events) => mine(() => set({ view: addEvents(now().view, events) })),
+      clear: () => mine(() => set({ view: EMPTY_VIEW, error: null })),
+      link: (link) => mine(() => set({ link })),
     };
-    mine.onclose = ({ code }) => {
-      if (socket !== mine) return;
-      if (code === 4004) return set({ link: 'missing' });
-      set({ link: 'lost' });
-      retry = setTimeout(() => connect(jobId, tries + 1), Math.min(500 * 2 ** tries, 8_000));
-    };
-  }
+  };
 
   return {
-    jobId: null, view: EMPTY_VIEW, link: 'loading', error: null, sending: false,
+    jobId: null, view: EMPTY_VIEW, link: 'loading', error: null, sending: false, recorded: false,
     currency: currencyOf(localStorage.getItem(CODE), savedRate), rupeesPerDollar: savedRate,
 
     open: (jobId) => {
       if (jobId === now().jobId) return;
-      clearTimeout(retry);
-      const old = socket;
-      socket = null;
-      old?.close();
+      leave?.();
+      leave = null;
       set({ jobId, view: EMPTY_VIEW, link: 'loading', error: null });
-      if (jobId) connect(jobId);
+      if (jobId) leave = driver.follow(jobId, screenOf(jobId));
     },
     act: async (path, body) => {
-      if (now().sending) return false;
+      const { jobId, sending } = now();
+      if (sending || !jobId) return false;
       set({ sending: true, error: null });
       try {
-        await post(`jobs/${now().jobId}/${path}`, body);
+        await driver.act(jobId, path, body, screenOf(jobId));
         return true;
       } catch (error) {
         set({ error: error instanceof Error ? error.message : String(error) });

@@ -32,7 +32,7 @@ export function Installing({ view }: { view: JobView }) {
 }
 
 export function Working({ view }: { view: JobView }) {
-  const { act, sending } = useLowball();
+  const { act, sending, recorded } = useLowball();
   const { meter, deal, steps, stopping } = view;
   const paused = view.state === 'paused';
   const done = steps.at(-1)?.n ?? 0;
@@ -45,8 +45,8 @@ export function Working({ view }: { view: JobView }) {
           <CheckerStrip view={view} />
           <p className="wide font-extrabold sm:text-lg">Step {done} of about {plannedSteps(view)}</p>
         </div>
-        {!paused && !stopping && <button className="button" disabled={sending} onClick={() => void act('stop', { now: false })}>Stop</button>}
-        {stopping && (
+        {!paused && !stopping && !recorded && <button className="button" disabled={sending} onClick={() => void act('stop', { now: false })}>Stop</button>}
+        {stopping && !recorded && (
           <p className="flex max-w-[55%] flex-wrap items-center justify-end gap-x-3 gap-y-2 text-right font-semibold" role="status">
             {stopping.now ? 'Stopping now.' : 'Stopping after this reply, so its real cost is known.'}
             {!stopping.now && <button className="button" disabled={sending} onClick={() => void act('stop', { now: true })}>Stop now</button>}
@@ -90,7 +90,7 @@ function TestsBefore({ view }: { view: JobView }) {
 }
 
 export function Paused({ view }: { view: JobView }) {
-  const { act, sending } = useLowball();
+  const { act, sending, recorded } = useLowball();
   const money = useMoney();
   const reason = view.paused?.reason ?? 'user';
   const working = view.deal !== null;
@@ -112,7 +112,7 @@ export function Paused({ view }: { view: JobView }) {
       <h2 id="paused" className="text-2xl">{title}</h2>
       <p className="mt-2">{text} {reason === 'limit' && <TestPrices />}</p>
       {held > 0 && <p className="mt-2">One call had no answer yet. Nobody knows what it cost, so its full {money.symbol}{money.exact(held)} stays counted. <TestPrices /></p>}
-      <div className="mt-4 grid gap-3">
+      {recorded ? <button className="button button-main mt-4 w-full" onClick={() => void act('choose')}>See what its user did</button> : <div className="mt-4 grid gap-3">
         <ActionError />
         {reason === 'limit' ? <AddMoney view={view} />
           : <button className="button button-main" disabled={sending} onClick={() => void act('choose', { do: 'again' })}>{again}</button>}
@@ -126,7 +126,7 @@ export function Paused({ view }: { view: JobView }) {
         <SureButton label={working ? 'Undo everything' : 'Cancel the job'} sure={working ? 'Yes, undo everything' : 'Yes, cancel it'} disabled={sending} onSure={() => void act('choose', { do: 'undo' })} />
         {working && <p>Deletes the copy that the agent worked on. Your own files were never changed.</p>}
         </div>
-      </div>
+      </div>}
     </section>
   );
 }

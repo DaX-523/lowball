@@ -10,7 +10,7 @@ const TOOL: Record<string, string> = {
 };
 
 export function Review({ view }: { view: JobView }) {
-  const { act, sending } = useLowball();
+  const { act, sending, recorded } = useLowball();
   const { receipt, diff, state, job } = view;
   if (!receipt) return null;
   const open = state === 'review';
@@ -38,7 +38,12 @@ export function Review({ view }: { view: JobView }) {
           <section className="panel grid gap-3 p-5" aria-label="What now">
             <Mark good={receipt.tests.after}>{receipt.tests.verdict}</Mark>
             <ActionError />
-            {open ? (
+            {recorded ? (
+              <>
+                <p>In the real app you now press "Apply to my branch" or "Throw away". Until then, the user's own files stay as they were.</p>
+                <a href="#/" className="button button-main">See another job</a>
+              </>
+            ) : open ? (
               <>
                 <button className="button button-main wide min-h-14 text-lg" disabled={sending || !changed} onClick={() => void act('apply')}>Apply to my {branch ? 'branch' : 'files'}</button>
                 <p>{changed ? `This changes your files${branch ? ` on ${branch}` : ''}. It does not make a commit.` : 'There is nothing to apply.'}</p>

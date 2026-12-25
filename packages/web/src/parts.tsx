@@ -78,7 +78,7 @@ function ToolLine({ step }: { step: Step }) {
   const line = (
     <>
       {verb && <span className="font-bold">{verb} </span>}
-      <span className="break-words">{detail}</span>
+      <span>{detail}</span>
       {step.ok === false && <span className="font-bold"> ({cutOff ? 'stopped before it was done' : step.tool === 'run_command' ? 'it failed' : 'did not work'})</span>}
       {step.ok === null && <span className="text-ink"> (working)</span>}
     </>
@@ -87,7 +87,7 @@ function ToolLine({ step }: { step: Step }) {
   return (
     <details>
       <summary className="list-inside">{line}</summary>
-      <pre className="mt-1 max-h-60 overflow-auto border-l-4 border-ink bg-paper p-3 font-sans text-sm break-words whitespace-pre-wrap" tabIndex={0}>{step.preview}</pre>
+      <pre className="mt-1 max-h-60 overflow-auto border-l-4 border-ink bg-paper p-3 font-sans text-sm whitespace-pre-wrap" tabIndex={0}>{step.preview}</pre>
     </details>
   );
 }
