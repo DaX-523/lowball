@@ -71,7 +71,9 @@ One rule keeps the history valid: **every tool call gets exactly one result**. P
 
 ## Milestone 2: scout, bids, pricing, haggling and the meter
 
-**Real costs not proven yet.** So far only free models have run, at test prices. No paid job has been compared with what OpenRouter charges.
+**Real costs, checked once.** On 25 Dec 2026 one full job, from scout to undo, ran on the paid DeepSeek model. OpenRouter's usage for the key went up by $0.000595302. Our meter said $0.000600. The difference is that we round every one of the 8 calls up to a whole micro-dollar. The replies are saved in `recordings/paid-deepseek.jsonl`, and a test replays them.
+
+That was one model without a price for cache writes, and no call was refused. So those two cases are still only covered by tests with made-up replies.
 
 ### What was built
 
@@ -116,7 +118,7 @@ Scouting and bidding have their own limit of 5 cents. It is split into parts tha
 
 **Forgive the form, not the content.** Real free models sent a list as plain text, and three core items instead of one. The first is accepted, because the content was fine. The second goes back with the reason, because it changes the price. Each refusal costs a call, so it has to be worth it.
 
-**A refused call costs nothing, a broken one costs everything.** If the provider says "too busy", no model did any work. If the connection breaks in the middle, we cannot know, so the full reservation counts as spent.
+**A refused call costs nothing, a broken one costs everything.** A call is free only when the provider returned an error and no output. After a timeout, a broken connection, a cut answer or a cancelled call nobody knows the cost, so the full reservation counts as spent. OpenRouter can hide an error inside a normal HTTP 200 answer. `honestStatus` in `call.ts` looks at the body and gives such an answer the status it should have had.
 
 **Dev mode uses real prices on free models.** At $0 there is nothing to haggle over and nothing for the meter to stop. So a free model does the work, and our code charges what the paid one would cost. Every price says "test prices". `max_price` is 0 on these calls, so OpenRouter cannot send one to a paid provider.
 
@@ -125,7 +127,7 @@ Scouting and bidding have their own limit of 5 cents. It is split into parts tha
 ### Known limits
 
 - The token counts are still estimates. A call that costs more than its reservation is counted as a `reserve_miss` and shown on the receipt.
-- We count a call that was refused as free. OpenRouter's docs do not promise that. The first paid run has to check it.
+- We count an error without output as free. OpenRouter's docs do not promise that, and the paid run had no refused calls. If it is wrong, the key's usage would be higher than our total.
 - `max_price` keeps calls to providers at the quoted price. If the cheapest one goes away, the job stops instead of paying more.
 - Bids are only as good as the bidder's guess. Calibration corrects that after five finished jobs, not before.
 - A deal is saved, but a job that was paused when the program ended cannot be resumed yet. That comes with SQLite in milestone 3.

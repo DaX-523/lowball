@@ -6,7 +6,7 @@ import { lineUp } from '../models.ts';
 import { recordTo, type Recorded } from '../openrouter.ts';
 import { connectDocker } from '../sandbox.ts';
 import { makeRepo, sampleFiles, snapshot, tempDir } from './helpers.ts';
-import { answer, bookOf, busy, fakeOpenRouter } from './replay.ts';
+import { answer, bookOf, busy, fakeOpenRouter, recording } from './replay.ts';
 
 const { scout, bidders } = lineUp(bookOf(), true);
 const [cheap, middle, strong] = bidders.map((bidder) => bidder.model) as [string, string, string];
@@ -143,6 +143,35 @@ describe('haggling in the command line', () => {
     const enough = (await play(['quit'], quoting, { remaining: 25 })).out;
     expect(enough).toContain('Free requests left today: 25 of 50.');
     expect(enough).not.toContain('Warning');
+  });
+});
+
+describe('the paid run of 25 Dec 2026, on DeepSeek', () => {
+  const paid = recording('paid-deepseek');
+  const model = 'deepseek/deepseek-v4.1-flash-1214';
+  const job = (cap: string, lines: string[]) => play(lines, paid, { dev: false, args: ['--model', model, '--cap', cap] });
+
+  it('gives the same total as the usage that OpenRouter reported for the key', async () => {
+    /** From GET /api/v1/key, before and after the run. */
+    const reported = 0.000595302;
+    const costs = paid.map((reply) => (reply.body as { usage: { cost: number } }).usage.cost);
+    expect(costs.reduce((a, b) => a + b, 0)).toBeCloseTo(reported, 9);
+
+    const { out, unused, untouched } = await job('0.05', ['take 1', 'y']);
+    expect(unused).toBe(0);
+    expect(out).not.toContain('test price');
+    expect(out).toContain('Tests: fail before, pass after. Tests pass.');
+    expect(out).toContain('Tools used: list_files 1, read_file 6, edit_file 1, write_file 1, run_command 1, finish 1');
+    // Rounded up at every call, so at most one micro-dollar a call above the real total.
+    expect(out).toMatch(/Total +\$0\.0006\n/);
+    untouched();
+  });
+
+  it('cannot make a deal that does not fit in the cap', async () => {
+    const { out, untouched } = await job('0.0017', ['take 1', 'quit']);
+    expect(out).toContain('of your cap is left. Offer less.');
+    expect(out).toContain('No deal.');
+    untouched();
   });
 });
 

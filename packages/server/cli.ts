@@ -9,7 +9,7 @@ import {
   firstMessage, prepareJob, runDeal, undoJob,
   type Deal, type JobEvent, type JobResult, type Pause, type PauseChoice, type Prepared,
 } from './jobs.ts';
-import { lineUp, openModel, type Connection, type Lineup, type Worker } from './models.ts';
+import { lineUp, lineUpOne, openModel, type Connection, type Lineup, type Worker } from './models.ts';
 import { freeRequests, recordTo } from './openrouter.ts';
 import { loadPrices, type PriceBook } from './prices.ts';
 import { makeReceipt, type Receipt } from './receipt.ts';
@@ -27,8 +27,9 @@ const USAGE = `Usage:
 Options:
   --test "<command>"      Runs before and after the job. Default: what the scout finds
   --install "<command>"   Runs once with a network, after you approve it. Default: what the scout finds
+  --model <id>            One model does everything: it scouts, sends the only bid and does the work
+  --cap <dollars>         The most the whole run may cost: scouting, bids and work together
   --limit <dollars>       Skip the bids and set the limit yourself, for example 0.05
-  --model <id>            The model for --limit. Default: the middle bidder
 
 LOWBALL_DEV=1 uses free models and test prices. Nothing is charged.`;
 
@@ -59,7 +60,7 @@ type Screen = {
 };
 
 type Setup = { io: Io; screen: Screen; dev: boolean; book: PriceBook; lineup: Lineup; connection: Connection; retryDelayMs: number | undefined };
-type Values = { repo: string; job: string; test?: string | undefined; install?: string | undefined; model?: string | undefined; limit?: string | undefined };
+type Values = { repo: string; job: string; test?: string | undefined; install?: string | undefined; model?: string | undefined; limit?: string | undefined; cap?: string | undefined };
 
 export async function main(argv: string[], io: Io): Promise<number> {
   const { values, positionals } = parseArgs({
@@ -67,7 +68,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
     allowPositionals: true,
     options: {
       repo: { type: 'string' }, job: { type: 'string' }, test: { type: 'string' },
-      install: { type: 'string' }, model: { type: 'string' }, limit: { type: 'string' },
+      install: { type: 'string' }, model: { type: 'string' }, limit: { type: 'string' }, cap: { type: 'string' },
     },
   });
   const [command, id] = positionals;
@@ -81,11 +82,11 @@ export async function main(argv: string[], io: Io): Promise<number> {
     io.print(USAGE);
     return command ? 1 : 0;
   }
-  const setup = await start(io);
+  const setup = await start(io, values.limit === undefined ? values.model : undefined);
   return values.limit === undefined ? bidAndRun(setup, { ...values, repo, job }) : runWithLimit(setup, { ...values, repo, job });
 }
 
-async function start(io: Io): Promise<Setup> {
+async function start(io: Io, only: string | undefined): Promise<Setup> {
   const apiKey = io.env.OPENROUTER_API_KEY;
   if (!apiKey) throw new Error('OPENROUTER_API_KEY is not set. Put it in .env in the lowball folder.');
   const dev = io.env.LOWBALL_DEV === '1';
@@ -100,7 +101,8 @@ async function start(io: Io): Promise<Setup> {
 
   const book = await loadPrices({ ...(io.home && { home: io.home }), ...(io.fetch && { fetch: io.fetch }) });
   if (book.old) say(`The price list could not be loaded, so prices are from ${book.savedAt.toISOString().slice(0, 10)}.`);
-  const lineup = lineUp(book, dev);
+  if (only && dev) throw new Error('--model without --limit is for paid models. In dev mode, the models come from models.json.');
+  const lineup = only ? lineUpOne(book, only) : lineUp(book, dev);
   for (const why of lineup.missing) say(`Not bidding: ${why}.`);
 
   const names = [...new Set([lineup.scout, ...lineup.bidders].map((worker) => worker.model))];
@@ -163,6 +165,9 @@ async function agree(setup: Setup, prepared: Prepared, values: Values) {
   const { io, screen, lineup, connection, retryDelayMs } = setup;
   const { say } = screen;
   const { ws } = prepared;
+  const cap = values.cap === undefined ? Infinity : parseAmount(values.cap);
+  if (!cap) throw new Error(`"${values.cap}" is not an amount. Try --cap 0.05`);
+  const quoteLimit = Math.min(QUOTE_LIMIT, cap);
   // Frozen here, so a quote cannot move while the user haggles.
   const calibrationFor = await loadCalibration(io.home);
 
@@ -172,7 +177,7 @@ async function agree(setup: Setup, prepared: Prepared, values: Values) {
   let spent: Micros = 0;
   const sandbox = await Sandbox.start(prepared.docker, prepared.image, ws);
   try {
-    const found = await scoutUntilDone(setup, prepared, sandbox, values.job);
+    const found = await scoutUntilDone(setup, prepared, sandbox, values.job, quoteLimit);
     ({ spent } = found);
     brief = { ...found.brief, testCommand: values.test ?? found.brief.testCommand, installCommand: values.install ?? found.brief.installCommand };
     task = await firstMessage(values.job, brief, { ws, sandbox, items: [], signal: io.signal });
@@ -186,14 +191,14 @@ async function agree(setup: Setup, prepared: Prepared, values: Values) {
   say('\nAsking for bids...');
   const result = await collectBids({
     job: values.job, brief, task, testCommand: brief.testCommand, bidders: lineup.bidders, calibrationFor, connection,
-    limit: QUOTE_LIMIT - spent, retryDelayMs, signal: io.signal,
+    limit: quoteLimit - spent, retryDelayMs, signal: io.signal,
     onEvent: (bidder, event) => { if (event.type === 'waiting') say(`  ${bidder.name}: ${waiting(event)}`); },
   });
   spent += result.spent;
   for (const { name, why } of result.failed) say(`  No bid from ${name}: ${why}`);
   if (result.bids.length === 0) return { deal: null, commands, spent };
 
-  const choice = await haggle(io, screen, result.bids, spent);
+  const choice = await haggle(io, screen, result.bids, spent, cap - spent);
   if (!choice) return { deal: null, commands, spent };
   const bid = result.bids.find((entry) => entry.model === choice.model)!;
   const deal: Deal = {
@@ -203,10 +208,10 @@ async function agree(setup: Setup, prepared: Prepared, values: Values) {
   return { deal, commands, spent };
 }
 
-async function scoutUntilDone(setup: Setup, { ws }: Prepared, sandbox: Sandbox, job: string): Promise<{ brief: Brief; spent: Micros }> {
+async function scoutUntilDone(setup: Setup, { ws }: Prepared, sandbox: Sandbox, job: string, quoteLimit: Micros): Promise<{ brief: Brief; spent: Micros }> {
   const { io, screen: { say, yes }, lineup, connection, retryDelayMs } = setup;
   // The scout may use what is left of the 5 cents after one bid from each bidder.
-  const budget = QUOTE_LIMIT - plannedBidCost(lineup.bidders);
+  const budget = quoteLimit - plannedBidCost(lineup.bidders);
   let spent: Micros = 0;
   let resume: ScoutResult['result'] | undefined;
   while (true) {
@@ -238,7 +243,7 @@ const HELP = `  take <bid>            Take a whole bid, for example "take 2"
   quit                  No deal`;
 
 /** The user talks, and code answers. No model is called here, so haggling is instant and free. */
-export async function haggle(io: Pick<Io, 'ask'>, { say }: Pick<Screen, 'say'>, bids: BidResult['bids'], spent: Micros): Promise<Choice | null> {
+export async function haggle(io: Pick<Io, 'ask'>, { say }: Pick<Screen, 'say'>, bids: BidResult['bids'], spent: Micros, most = Infinity): Promise<Choice | null> {
   const locked = new Set<Kind>();
   let counter: Choice | null = null;
   let offers = 0;
@@ -250,6 +255,12 @@ export async function haggle(io: Pick<Io, 'ask'>, { say }: Pick<Screen, 'say'>, 
       for (const item of bid.items) say(`   ${(item.kind + (locked.has(item.kind) ? ' (locked)' : '')).padEnd(18)}${item.title}`);
     });
     say(`\nThe limit is the most you can pay for the work. Scouting and bids cost ${show(spent)} on top.\n${HELP}`);
+  };
+  /** With --cap, a deal must also fit in what is left of the cap. */
+  const fits = (choice: Choice) => {
+    if (choice.quote.limit <= most) return true;
+    say(`That deal has a limit of ${show(choice.quote.limit)}, and only ${show(most)} of your cap is left. Offer less.`);
+    return false;
   };
   showBids();
 
@@ -263,10 +274,11 @@ export async function haggle(io: Pick<Io, 'ask'>, { say }: Pick<Screen, 'say'>, 
     if (word === 'quit' || word === 'q') return null;
     else if (word === 'bids') showBids();
     else if (word === 'take' && rest.length === 0) {
-      if (counter) return counter;
-      say('There is no counter-offer yet. Take a bid by its number, or make an offer first.');
+      if (counter && fits(counter)) return counter;
+      if (!counter) say('There is no counter-offer yet. Take a bid by its number, or make an offer first.');
     } else if (word === 'take' && bid) {
-      return { model: bid.model, name: bid.name, items: bid.items, removed: [], quote: price(bid.items, bid, bid.calibration) };
+      const whole = { model: bid.model, name: bid.name, items: bid.items, removed: [], quote: price(bid.items, bid, bid.calibration) };
+      if (fits(whole)) return whole;
     } else if (word === 'lock' || word === 'unlock') {
       const kind = KINDS.find((entry) => entry === rest[0]);
       if (!kind || kind === 'core') say(kind ? 'The core item always stays, so it needs no lock.' : 'You can lock tests, docs or cleanup.');

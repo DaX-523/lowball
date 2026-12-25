@@ -13,8 +13,17 @@ const good = answer(ID, [['read_file', { path: 'a.js' }]], { in: 1_000, out: 200
 const inside = (code: number): Recorded => ({ model: ID, status: 200, headers: {}, body: { error: { code, message: 'Provider disconnected' } } });
 
 /** One call through the real provider package and the real meter. Only the network is fake. */
-async function call(replies: Recorded[], { free = true, ...more }: Partial<CallOptions> & { free?: boolean } = {}) {
-  const { fetch, sent } = fakeOpenRouter(replies);
+async function call(
+  replies: Recorded[],
+  { free = true, ...more }: Partial<CallOptions> & { free?: boolean } = {},
+  /** Takes the place of the network for the first calls. */
+  instead?: (n: number, init?: RequestInit) => Response | Promise<Response>,
+  insteadFor = 0,
+) {
+  const fake = fakeOpenRouter(replies);
+  const { sent } = fake;
+  let n = 0;
+  const fetch: typeof globalThis.fetch = async (input, init) => (++n <= insteadFor ? instead!(n, init) : fake.fetch(input, init));
   const meter = new DealMeter({ limit: 1_000_000, prices: terra, fixedBytes: 4_000, testPrices: free });
   const waits: number[] = [];
   const started = Date.now();
@@ -73,11 +82,70 @@ describe('a busy provider', () => {
 });
 
 describe('a failed call and its cost', () => {
-  it('counts in full when a model may have done work', async () => {
-    const { result, meter } = await call([{ model: ID, status: 502, headers: {}, body: { error: { code: 502, message: 'bad gateway' } } }, good]);
-    expect(result.kind).toBe('reply');
-    // The whole hold-back of the failed call: 8,000 output tokens at $5 a million, and its input.
-    expect(meter.spent).toBeGreaterThan(40_000);
+  const error = { error: { code: 502, message: 'Provider disconnected' } };
+  const partial = { index: 0, finish_reason: 'error', message: { role: 'assistant', content: 'export const a = ' } };
+  const failure = (status: number, body: unknown): Recorded => ({ model: ID, status, headers: {}, body });
+  const goodCost = 1_250 + 1_000;
+  /** The whole hold of one failed call: 8,000 output tokens at $5 a million, and its input. */
+  const HOLD = 40_000;
+
+  it.each([
+    ['HTTP 429', failure(429, { error: { code: 429, message: 'busy' } })],
+    ['HTTP 502', failure(502, error)],
+    ['HTTP 503', failure(503, { error: { code: 503, message: 'overloaded' } })],
+    ['an error alone in an HTTP 200 answer', failure(200, error)],
+    ['an error with an empty list of choices', failure(200, { ...error, choices: [] })],
+  ])('is $0 when the provider returned an error and no output: %s', async (_name, reply) => {
+    const { result, meter, tries } = await call([reply, good]);
+    expect([result.kind, tries, meter.spent]).toEqual(['reply', 2, goodCost]);
+  });
+
+  it.each([
+    ['HTTP 408', failure(408, { error: { code: 408, message: 'timed out' } })],
+    ['HTTP 504', failure(504, { error: { code: 504, message: 'timed out' } })],
+    ['a timeout inside an HTTP 200 answer', failure(200, { error: { code: 504, message: 'timed out' } })],
+    ['an error that comes after some output', failure(200, { ...error, id: 'g', model: ID, choices: [partial] })],
+    ['an answer that stops in the middle of its output, without its cost', failure(200, { id: 'g', model: ID, object: 'chat.completion', created: 1, choices: [partial] })],
+    ['an answer that is cut off', failure(200, '{"id": "g", "choices": [{"index": 0, "mess')],
+    ['a page from a proxy instead of an error', failure(502, '<html>Bad gateway</html>')],
+  ])('keeps its full hold when nobody knows the cost: %s', async (_name, reply) => {
+    const { result, meter, tries } = await call([reply, good]);
+    // Two tries: the broken answer is not used, so none of its tool calls can run.
+    expect([result.kind, tries]).toEqual(['reply', 2]);
+    expect(meter.spent).toBeGreaterThan(HOLD);
+    expect(meter.misses).toEqual([]);
+  });
+
+  it('keeps its full hold when the connection breaks, or breaks while the answer comes in', async () => {
+    const broken = (n: number) => {
+      if (n === 1) throw new TypeError('fetch failed');
+      return new Response(new ReadableStream({
+        start: (stream) => stream.enqueue(new TextEncoder().encode('{"id": "g", ')),
+        pull: (stream) => stream.error(new TypeError('terminated')),
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const { result, meter, tries } = await call([good], {}, broken, 2);
+    expect([result.kind, tries]).toEqual(['reply', 1]);
+    expect(meter.spent).toBeGreaterThan(2 * HOLD);
+  });
+
+  it('keeps its full hold when the user cancels it, and makes no other call', async () => {
+    const cancel = new AbortController();
+    const hang = (_n: number, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+      setTimeout(() => cancel.abort(), 20);
+    });
+    const { result, meter, tries } = await call([good], { signal: cancel.signal }, hang, 1);
+    expect([result.kind, tries]).toEqual(['cancelled', 0]);
+    expect(meter.spent).toBeGreaterThan(HOLD);
+  });
+
+  it('uses the real cost when the provider does say it, even if the answer failed', async () => {
+    const usage = { prompt_tokens: 1_000, completion_tokens: 200, total_tokens: 1_200, cost: 0.001 };
+    const stopped = failure(200, { id: 'g', model: ID, object: 'chat.completion', created: 1, choices: [partial], usage });
+    const paid = answer(ID, [], { text: 'hi', cost: 0.002 });
+    const { result, meter } = await call([stopped, paid], { free: false });
+    expect([result.kind, meter.spent]).toEqual(['reply', 3_000]);
   });
 
   it.each([[401, 'did not accept the key'], [402, 'out of credit'], [404, 'No provider offers this model at the agreed price']])(

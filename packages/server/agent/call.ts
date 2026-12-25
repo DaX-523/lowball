@@ -8,8 +8,8 @@ const CALL_TIMEOUT = 5 * 60_000;
 export const MAX_TRIES = 3;
 /** If a provider asks for a longer wait than this, pause the job instead of sitting still. */
 const MAX_WAIT = 60_000;
-/** Refused before any model did work, so there is nothing to pay for. */
-const REFUSED = new Set([400, 401, 402, 403, 404, 413, 422, 429, 503]);
+/** The provider gave up waiting. A model may have worked, and somebody may charge for it. */
+const TIMEOUTS = new Set([408, 504, 524]);
 
 export type CallOptions = {
   model: LanguageModel;
@@ -77,7 +77,8 @@ export async function callModel(
       if (options.free && usage.cost) {
         return { kind: 'failed', why: `This model should be free, but OpenRouter charged $${usage.cost} for it. The job stopped.` };
       }
-      if (reply.finishReason !== 'error') {
+      // The provider package turns the reason "error" into "other", so look at the raw one too.
+      if (reply.finishReason !== 'error' && reply.rawFinishReason !== 'error') {
         // Some providers say "tool calls" even when they stopped at the limit, so check the count too.
         const cutOff = reply.finishReason === 'length' || usage.outputTokens >= allowance;
         return { kind: 'reply', reply, usage, allowance, cutOff };
@@ -99,22 +100,31 @@ export async function callModel(
   }
 }
 
-type Problem = { again: boolean; refused: boolean; /** How long the server asks us to wait, in ms. */ wait: number; why: string };
+type Problem = {
+  again: boolean;
+  /** The provider returned an error and no output, so the call cost nothing. */
+  refused: boolean;
+  /** How long the server asks us to wait, in ms. */
+  wait: number;
+  why: string;
+};
 
 /** Turns an error into a decision: is it worth another try, when, and could it have cost anything? */
 export function readProblem(error: unknown, now = Date.now()): Problem {
   const text = error instanceof Error ? error.message : String(error);
   if (NoContentGeneratedError.isInstance(error)) return { again: true, refused: false, wait: 0, why: 'The provider sent an empty answer.' };
+  if (error instanceof BrokenConnection) return { again: true, refused: false, wait: 0, why: text };
   if (!APICallError.isInstance(error)) return { again: false, refused: false, wait: 0, why: text };
 
-  // An error can come inside a normal HTTP 200 answer. The SDK then says it is not worth a retry,
-  // so read the code from the body. A 200 without a code is an answer that could not be read.
+  // `honestStatus` has already turned an error without output into a real HTTP error. So a 200 here
+  // is an error that came after some output, or an answer that was cut off or could not be read.
   const inside = Number((error.data as { code?: unknown } | undefined)?.code);
   const status = error.statusCode === 200 ? inside || 502 : error.statusCode;
   // No status at all means the connection broke.
   const again = status === undefined || status === 408 || status === 409 || status === 429 || status >= 500;
-  // A 200 means that a model may have done work before it failed.
-  const refused = error.statusCode !== 200 && status !== undefined && REFUSED.has(status);
+  // Free only if the provider itself says that it failed, and sent no output with it. After a
+  // timeout, a broken connection or a cut answer nobody knows, so the full hold stays.
+  const refused = error.statusCode !== undefined && error.statusCode !== 200 && !TIMEOUTS.has(error.statusCode) && isErrorBody(error.responseBody);
 
   const headers = error.responseHeaders ?? {};
   const retryAfter = headers['retry-after'];
@@ -133,6 +143,42 @@ export function readProblem(error: unknown, now = Date.now()): Problem {
     : status === 404 ? `No provider offers this model at the agreed price right now. (${text})`
     : text;
   return { again, refused, wait: Math.max(0, wait), why };
+}
+
+/** The connection failed, before the answer or in the middle of it. Nobody knows what the call cost. */
+class BrokenConnection extends Error {}
+
+/** An error object, and nothing that a model wrote. */
+function isErrorBody(text: string | undefined): boolean {
+  try {
+    const body = JSON.parse(text ?? '') as { error?: unknown; choices?: unknown[] } | null;
+    return Boolean(body?.error) && !body?.choices?.length;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * OpenRouter can report an error inside a normal HTTP 200 answer. The SDK then hides whether there
+ * was any output, and says that a retry is no use. So an error without output gets the HTTP status
+ * it should have had. An error that comes with output stays as it is, because it can cost money.
+ */
+export function honestStatus(fetch: typeof globalThis.fetch): typeof globalThis.fetch {
+  return async (input, init) => {
+    const broken = (error: unknown): never => {
+      if (init?.signal?.aborted) throw error;
+      throw new BrokenConnection(`The connection to OpenRouter broke. (${error instanceof Error ? error.message : error})`, { cause: error });
+    };
+    const response = await fetch(input, init).catch(broken);
+    if (response.status !== 200) return response;
+    const text = await response.text().catch(broken);
+    const headers = new Headers(response.headers);
+    // The text is already unpacked, so these no longer describe it.
+    for (const name of ['content-encoding', 'content-length']) headers.delete(name);
+    if (!isErrorBody(text)) return new Response(text, { status: 200, headers });
+    const code = Number((JSON.parse(text) as { error: { code?: unknown } }).error.code);
+    return new Response(text, { status: code >= 400 && code <= 599 ? code : 502, headers });
+  };
 }
 
 const CACHE_MARKER = { openrouter: { cacheControl: { type: 'ephemeral' } } };

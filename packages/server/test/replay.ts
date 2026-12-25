@@ -73,7 +73,7 @@ export function fakeOpenRouter(replies: Recorded[], options: { remaining?: numbe
     const at = queue.findIndex((reply) => reply.model === body.model);
     if (at === -1) throw new Error(`No more replies for ${body.model}`);
     const [reply] = queue.splice(at, 1);
-    return new Response(JSON.stringify(reply!.body), { status: reply!.status, headers: { 'content-type': 'application/json', ...reply!.headers } });
+    return new Response(typeof reply!.body === 'string' ? reply!.body : JSON.stringify(reply!.body), { status: reply!.status, headers: { 'content-type': 'application/json', ...reply!.headers } });
   }) as typeof globalThis.fetch;
   return { fetch, sent, left: () => queue.length };
 }

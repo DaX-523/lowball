@@ -10,7 +10,7 @@ This file is the source of truth. Build it one milestone at a time (section 13).
 2. Write the agent loop by hand. Do not use an agent framework, and do not use the AI SDK's own tool loop or its `HarnessAgent`. The loop is the point of this project.
 3. Read the docs inside the installed packages before you use an API. For the AI SDK they are in `node_modules/ai/docs`. Do not rely on memory: these packages change fast.
 4. Never type a benchmark number by hand. Every number in the README comes from a results file made by `npm run evals`.
-5. Ask before you add a dependency that is not in section 3.
+5. Ask before you add a new dependency that ships in the app and is not in section 3. `@types/*` packages, official companion packages of anything in section 3, and dev-only tools are fine without asking. List them in section 3.
 6. Never run agent commands on the host machine, not even as a fallback when Docker is missing.
 7. Commit at the end of each milestone with a clear message.
 8. After each milestone, add a section to `docs/HOW_IT_WORKS.md`: what was built and why it works this way. I must be able to explain all of this code.
@@ -194,7 +194,7 @@ After a deal, save it. The agent's system prompt lists the agreed items and a "N
 Every model call goes through two functions. Nothing else may call a model.
 
 - `reserve(messages, maxOutputTokens)` works out the worst case. Input size is the smaller of two safe counts (below). Charge all of it at the highest input price the model has, cache writes included. Then add the whole output allowance. If `spent + worst > limit`, lower the output allowance to fit. If it falls below 1,000 tokens, pause the job.
-- `settle(usage)` replaces the reservation with the real cost. OpenRouter returns it as `providerMetadata.openrouter.usage.cost`. If it is missing, compute it from the tokens. If the call failed and the cost is unknown, keep the full reservation. A call that was refused before any model did work (HTTP 400 to 404, 413, 422, 429 and 503) costs nothing. Without that rule, a busy provider would use up a deal without doing any of it. OpenRouter does not promise this in its docs, so check it in the first paid run.
+- `settle(usage)` replaces the reservation with the real cost. OpenRouter returns it as `providerMetadata.openrouter.usage.cost`. If it is missing, compute it from the tokens. If the call failed and the cost is unknown, keep the full reservation. A call costs $0 only when the provider returned an error and no output, also when that error came inside an HTTP 200 answer. Without that rule, a busy provider would use up a deal without doing any of it. A timeout, a broken connection, an answer that was cut off and a cancelled call keep their full hold, unless the provider did report the cost.
 
 **The two counts.** Both are a worst case, so the smaller one is still safe:
 

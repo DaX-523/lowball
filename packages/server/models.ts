@@ -3,6 +3,7 @@ import type { LanguageModel } from 'ai';
 import type { Voice } from '@lowball/core/haggle.ts';
 import type { ModelPrices } from '@lowball/core/pricing.ts';
 import models from '../../models.json' with { type: 'json' };
+import { honestStatus } from './agent/call.ts';
 import type { PriceBook } from './prices.ts';
 
 /** A model that can do work, with the prices our code charges for it. */
@@ -51,14 +52,22 @@ export function lineUp(book: PriceBook, dev: boolean): Lineup {
   return { scout, bidders, missing };
 }
 
+/** One paid model for everything: it scouts, sends the only bid and does the work. */
+export function lineUpOne(book: PriceBook, id: string): Lineup {
+  const prices = book.pricesOf(id);
+  if (!prices) throw new Error(`${id} has no price or cannot use tools.`);
+  const known = models.bidders.find((role) => role.model === id);
+  const worker: Worker = { model: id, standsFor: id, name: known?.name ?? id, prices, free: false };
+  return { scout: worker, bidders: [{ ...worker, voice: (known?.voice ?? 'plain') as Voice }], missing: [] };
+}
+
 export type OpenModel = { model: LanguageModel; cacheMarkers: boolean; free: boolean };
 export type Connection = { apiKey: string; fetch?: typeof globalThis.fetch | undefined };
 
 export function openModel(worker: Pick<Worker, 'model' | 'prices' | 'free'>, connection: Connection): OpenModel {
-  const openrouter = createOpenRouter({
-    apiKey: connection.apiKey,
-    ...(connection.fetch && { fetch: connection.fetch }),
-  });
+  // Looked up at every call, so that a test can put another fetch in its place.
+  const fetch = connection.fetch ?? ((...args: Parameters<typeof globalThis.fetch>) => globalThis.fetch(...args));
+  const openrouter = createOpenRouter({ apiKey: connection.apiKey, fetch: honestStatus(fetch) });
   // OpenRouter can pick another provider for each call. This keeps it to the prices of the deal.
   const perMillion = (picos: number) => (worker.free ? 0 : picos / 1_000_000);
   return {
