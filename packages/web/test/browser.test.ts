@@ -64,12 +64,12 @@ it('does a full job in the browser, and a reload at any moment shows the same st
     await page.getByRole('button', { name: 'Make an offer' }).click();
   };
   // A decimal comma and a price above the limit are refused on the spot, and do not use up an offer.
-  await offer('0,19');
+  await offer('0,11');
   await page.getByText('with a point and no commas').waitFor();
   await offer('0.50');
-  await page.getByText('That is not less than the limit of $0.2').waitFor();
+  await page.getByText('That is not less than the limit of $0.1139').waitFor();
   expect(await page.locator('blockquote').count()).toBe(0);
-  await offer('0.19');
+  await offer('0.11');
   await page.getByText('Left out: document the timeout unit in README.').waitFor();
   await page.getByText('2 offers left for this job').waitFor();
   await sameAfterReload(page);

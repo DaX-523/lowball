@@ -51,7 +51,7 @@ try {
   await look(2_000);
   await show('Haggle with Nemotron Super');
   await page.getByRole('radio', { name: 'Haggle with Nemotron Super' }).check();
-  await page.getByLabel('Your offer to Nemotron Super').pressSequentially('0.19', { delay: 150 });
+  await page.getByLabel('Your offer to Nemotron Super').pressSequentially('0.11', { delay: 150 });
   await look(400);
   await page.getByRole('button', { name: 'Make an offer' }).click();
   await page.getByText('Left out: document the timeout unit in README.').waitFor();

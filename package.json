@@ -20,6 +20,7 @@
     "test": "vitest run",
     "evals:check": "node evals/check.ts",
     "evals": "node --env-file-if-exists=.env evals/run.ts",
+    "evals:fit": "node evals/fit.ts",
     "evals:readme": "node evals/report.ts"
   },
   "devDependencies": {

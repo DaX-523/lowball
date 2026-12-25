@@ -28,7 +28,7 @@ const brief: Brief = { summary: 'Sessions end too early.', stack: 'JavaScript', 
 const collect = (replies: Recorded[], limit = QUOTE_LIMIT) => {
   const fake = fakeOpenRouter(replies);
   return collectBids({
-    job: 'Fix the logout', brief, task: 'x'.repeat(3_000), testCommand: 'npm test', bidders,
+    job: 'Fix the logout', brief, task: 'x'.repeat(3_000), fileBytes: 8_000, testCommand: 'npm test', bidders,
     calibrationFor: () => DEFAULT_CALIBRATION, connection: { apiKey: 'test-key', fetch: fake.fetch }, limit, retryDelayMs: 0,
   }).then((result) => ({ ...result, sent: fake.sent }));
 };
@@ -69,9 +69,12 @@ it('takes lists and numbers that came as text, because the content is fine', () 
   expect(readBrief({ ...brief, summary: 5 }).success).toBe(false);
 });
 
+/** All bidders get the same bytes, and each counts them in its own way. */
+const COUNTS = [800, 1_000, 1_250];
+
 describe('collecting bids', () => {
   it('asks all three through a tool call, and prices them with our own code', async () => {
-    const { bids, failed, sent, spent } = await collect([cheap, middle, strong].map((model) => answer(model, [['submit_bid', bid()]])));
+    const { bids, failed, sent, spent } = await collect([cheap, middle, strong].map((model, index) => answer(model, [['submit_bid', bid()]], { in: COUNTS[index]! })));
     expect(failed).toEqual([]);
     expect(bids.map(({ model }) => model)).toEqual([cheap, middle, strong]);
     for (const body of sent) {
@@ -79,6 +82,11 @@ describe('collecting bids', () => {
       expect(body).not.toHaveProperty('response_format'); // Not every model has structured output.
       expect(JSON.stringify(body.messages)).toContain('Sessions end too early.');
     }
+    // Each bidder's own count, from its own call, and the real size of the files.
+    expect(bids.map(({ fileBytes }) => fileBytes)).toEqual([8_000, 8_000, 8_000]);
+    const bytes = bids.map(({ bytesPerToken }, index) => Math.round(bytesPerToken! * COUNTS[index]!));
+    expect(bytes[0]).toBeGreaterThan(1_000);
+    expect(new Set(bytes).size).toBe(1);
     const limits = bids.map((entry) => price(entry.items, entry, entry.calibration).limit);
     expect(limits[0]).toBeLessThan(limits[1]!);
     expect(limits[1]).toBeLessThan(limits[2]!);

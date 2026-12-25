@@ -63,11 +63,11 @@ const amount = (text: string, pattern: RegExp) => Number(pattern.exec(text)?.[1]
 describe('haggling in the command line', () => {
   it('goes from scout to receipt, with a lock, a refused offer and a counter-offer', async () => {
     const first = await play(['quit'], quoting);
-    const asking = amount(first.out, /2 {2}Flint[^\n]*\n {3}Limit \$(\d+\.\d\d)/);
+    const asking = amount(first.out, /2 {2}Flint[^\n]*\n {3}Limit \$(\d+\.\d+)/);
     expect(asking).toBeGreaterThan(0.02);
 
     const { out, code, sent, unused, untouched, jobs } = await play(
-      ['lock tests', 'offer 2 0.01', `offer 2 ${asking - 0.01}`, 'take', 'y'],
+      ['lock tests', 'offer 2 0.01', `offer 2 ${(asking - 0.001).toFixed(4)}`, 'take', 'y'],
       [...quoting, ...working(middle, ['fix', 'tests'])],
     );
     expect(code).toBe(0);
@@ -168,7 +168,7 @@ describe('the paid run of 25 Dec 2026, on DeepSeek', () => {
   });
 
   it('cannot make a deal that does not fit in the cap', async () => {
-    const { out, untouched } = await job('0.0017', ['take 1', 'quit']);
+    const { out, untouched } = await job('0.001', ['take 1', 'quit']);
     expect(out).toContain('of your cap is left. Offer less.');
     expect(out).toContain('No deal.');
     untouched();

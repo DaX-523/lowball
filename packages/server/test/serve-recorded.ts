@@ -15,7 +15,7 @@ import { tempDir } from './helpers.ts';
 
 type Body = { model: string; max_tokens: number; messages: Array<{ role: string }>; tools?: Array<{ function: { name: string; description: string } }> };
 
-const HEAVY_TOKENS = 2_500;
+const HEAVY_TOKENS = 1_100;
 
 export function recordedOpenRouter(options: { delayMs?: number; heavy?: boolean; /** Called before each reply of the agent. A test can hold it back here. */ hold?: (turn: number) => Promise<void> } = {}): typeof globalThis.fetch {
   const scout = recording('scout-lightning');

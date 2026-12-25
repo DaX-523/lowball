@@ -171,9 +171,10 @@ describe.each(bidders)('deals of 2 to 25 steps on $name', ({ prices }) => {
   // A narrow range, and jobs that cost a quarter or twice of what the plan says.
   const learned = [{ middle: 1, low: 0.9, high: 1.1 }, { middle: 0.25, low: 0.8, high: 1.2 }, { middle: 2, low: 0.7, high: 1.8 }];
   const deals = [DEFAULT_CALIBRATION, ...learned].flatMap((calibration) =>
-    [12_000, 24_000, 60_000, 120_000].flatMap((startBytes) =>
+    // A small repo, a big one, and first messages that are far longer than ours can be.
+    [[12_000, 2_000], [24_000, 40_000], [60_000, 0], [120_000, 200_000]].flatMap(([startBytes, fileBytes]) =>
       [100, 2_000, 18_000].flatMap((output) =>
-        Array.from({ length: 24 }, (_, index) => ({ prices, calibration, startBytes, items: [item('core', index + 2, output)] })))));
+        Array.from({ length: 24 }, (_, index) => ({ prices, calibration, startBytes: startBytes!, fileBytes: fileBytes!, items: [item('core', index + 2, output)] })))));
   const label = (deal: (typeof deals)[number]) =>
     `${deal.items[0]!.steps} steps, ${deal.startBytes} bytes, ${deal.items[0]!.outputTokens} output, middle ${deal.calibration.middle}, high ${deal.calibration.high}`;
 

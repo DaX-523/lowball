@@ -11,7 +11,7 @@ import { defaultHome } from './workspace.ts';
  * mixes with real jobs. `formula` is there because ratios of another formula mean something else:
  * change it together with `planCalls`, and everybody starts to learn again.
  */
-export const FORMULA = 1;
+export const FORMULA = 2;
 const Ratios = z.record(z.string(), z.array(z.number().positive()));
 const Saved = z.object({ formula: z.literal(FORMULA), ratios: Ratios });
 type Ratios = z.output<typeof Ratios>;

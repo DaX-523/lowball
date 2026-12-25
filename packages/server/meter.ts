@@ -7,6 +7,7 @@ import {
   ratesAt,
   STEP_TOKENS,
   WORST_BYTES,
+  WORST_STEP,
   type ModelPrices,
 } from '@lowball/core/pricing.ts';
 
@@ -68,7 +69,6 @@ export type SavedMeter = { spent: Micros; reserved: Micros; limit: Micros; known
 
 /** Room kept free for the wrap-up message, in worst-case tokens. */
 export const WRAP_UP_TOKENS = 300;
-const WORST_STEP = (STEP_TOKENS * LIKELY_BYTES) / WORST_BYTES;
 /** Even after shortening, tool results keep about this many worst-case tokens. */
 const SHORT_RESULTS = 1_000;
 

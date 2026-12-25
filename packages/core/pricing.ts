@@ -82,13 +82,30 @@ export function ratesAt(prices: ModelPrices, promptTokens: number): CallRates {
 
 // ---------------------------------------------------------------- what a job should cost
 
+/*
+ * What one step does. These numbers were chosen on one half of the eval tasks, with the tokens of
+ * every call (evals/results/measure-1.json). They only need to have the right shape: what is left
+ * is corrected for each model by its calibration.
+ */
 /** Context added per step: the reply, plus the results of its tool calls. */
-export const STEP_TOKENS = 1_500;
-/** Output per step on top of the bid: thinking and tool calls. */
-const STEP_OUTPUT = 400;
+export const STEP_TOKENS = 500;
+/** On top of that, a share of the likely files. An agent reads more when there is more to read. */
+export const STEP_FILES = 0.1;
+/** Tokens written per step, thinking included. */
+export const STEP_OUTPUT = 250;
+export const STEP_OUTPUT_FILES = 0.05;
+/** Bidders announce far more code than they write. */
+export const BID_OUTPUT = 0.25;
+/** Nothing bigger was measured, and an agent reads only parts of a big file. */
+const MOST_FILE_TOKENS = 12_000;
+
+/** What a step may add at worst. The meter keeps this free for the next call, in worst-case tokens. */
+export const WORST_STEP = 3_000;
+/** Room for one long reply on top of the average that the bidder announced. */
+const REPLY_ROOM = 400;
 /** The meter refuses a call that would get less room than this for its answer. */
 export const MIN_OUTPUT_TOKENS = 1_000;
-/** Text that does not exist yet counts as 4 bytes per token. The meter's worst case is 2. */
+/** When nobody has counted for us, text is 4 bytes per token. The meter's worst case is 2. */
 export const LIKELY_BYTES = 4;
 export const WORST_BYTES = 2;
 /** With less than this, the wrap-up message comes too early on most exact quotes. */
@@ -117,8 +134,12 @@ export function calibrate(ratios: number[]): Calibration {
 
 export type PricedModel = {
   prices: ModelPrices;
-  /** Size of the first prompt: rules, tool definitions, brief and likely files. */
+  /** Size of the first prompt: rules, tool definitions, brief and what it shows of the likely files. */
   startBytes: number;
+  /** How this model counts. Its provider has just counted the tokens of its own bid call. */
+  bytesPerToken?: number;
+  /** Size of all likely files, also of the parts that the first prompt does not show. */
+  fileBytes?: number;
 };
 
 export type PlannedCall = { cost: Picos; holdBack: Picos; contextTokens: number; outputTokens: number };
@@ -132,22 +153,28 @@ export const holdBack = (prices: ModelPrices, worstInput: number, outputTokens =
 /** The longest reply this work is planned to need. */
 export const plannedReply = (items: BidItem[]): number => {
   const steps = items.reduce((sum, item) => sum + item.steps, 0);
-  return Math.ceil(items.reduce((sum, item) => sum + item.outputTokens, 0) / steps) + STEP_OUTPUT;
+  return Math.ceil(items.reduce((sum, item) => sum + item.outputTokens, 0) / steps) + REPLY_ROOM;
 };
 
 /** One entry for each model call we expect, with its likely cost and what the meter will hold back for it. */
 export function planCalls(items: BidItem[], model: PricedModel): PlannedCall[] {
   const steps = items.reduce((sum, item) => sum + item.steps, 0);
-  const output = items.reduce((sum, item) => sum + item.outputTokens, 0) + steps * STEP_OUTPUT;
-  const start = Math.ceil(model.startBytes / LIKELY_BYTES);
-  const worstStep = (STEP_TOKENS * LIKELY_BYTES) / WORST_BYTES;
+  // Never fewer than the worst case has, so a strange count cannot make the plan dearer than what is held back.
+  const bytesPerToken = Math.max(WORST_BYTES, model.bytesPerToken ?? LIKELY_BYTES);
+  const files = Math.min(MOST_FILE_TOKENS, Math.ceil((model.fileBytes ?? 0) / bytesPerToken));
+  const start = Math.ceil(model.startBytes / bytesPerToken);
+  const growth = STEP_TOKENS + Math.ceil(files * STEP_FILES);
+  const written = items.reduce((sum, item) => sum + item.outputTokens, 0);
+  const output = steps * (STEP_OUTPUT + Math.ceil(files * STEP_OUTPUT_FILES)) + Math.ceil(written * BID_OUTPUT);
+  const worstStep = Math.max(WORST_STEP, Math.ceil((growth * bytesPerToken) / WORST_BYTES));
 
   return Array.from({ length: steps }, (_, index) => {
-    const seen = index === 0 ? 0 : start + index * STEP_TOKENS;
-    const contextTokens = start + (index + 1) * STEP_TOKENS;
+    const seen = index === 0 ? 0 : start + (index - 1) * growth;
+    const contextTokens = start + index * growth;
     // Shares out the output in whole tokens that add up to exactly the total.
     const outputTokens = Math.floor((output * (index + 1)) / steps) - Math.floor((output * index) / steps);
     const rates = ratesAt(model.prices, contextTokens);
+    // The first call adds no tool results, but without this room a long first message could use up the limit of a small job.
     const worstInput = (index === 0 ? Math.ceil(model.startBytes / WORST_BYTES) : seen) + worstStep;
     return {
       cost: seen * rates.repeated + (contextTokens - seen) * rates.fresh + outputTokens * rates.output,

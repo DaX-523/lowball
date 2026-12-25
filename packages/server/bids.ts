@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { PricedBid } from '@lowball/core/haggle.ts';
 import type { Micros } from '@lowball/core/money.ts';
 import { picosToMicros } from '@lowball/core/money.ts';
-import { holdBack, type BidItem, type Calibration } from '@lowball/core/pricing.ts';
+import { holdBack, LIKELY_BYTES, type BidItem, type Calibration } from '@lowball/core/pricing.ts';
 import { MAX_STEPS, runLoop, type LoopEvent } from './agent/loop.ts';
 import { buildInstructions, DATA_RULE, describeBrief } from './agent/prompt.ts';
 import { toolsFor } from './agent/tools.ts';
@@ -94,6 +94,8 @@ export async function collectBids(options: {
   brief: Brief;
   /** The first message the agent would get, because its size is part of the price. */
   task: string;
+  /** The size of all likely files, because the agent will read in them. */
+  fileBytes: number;
   testCommand: string | null;
   bidders: Bidder[];
   calibrationFor: (model: string) => Calibration;
@@ -110,6 +112,7 @@ export async function collectBids(options: {
   const shareOf = (bidder: Bidder) => Math.floor((options.limit * plannedBidCost([bidder])) / total);
 
   const answers = await Promise.all(bidders.map(async (bidder) => {
+    let bytesPerToken: number | undefined;
     const meter = new DealMeter({ limit: shareOf(bidder), prices: bidder.prices, fixedBytes: fixed, testPrices: bidder.free });
     const { end } = await runLoop<Bid>({
       ...openModel(bidder, options.connection),
@@ -127,14 +130,18 @@ export async function collectBids(options: {
           : { ok: false, output: `${z.prettifyError(bid.error)}\nCall submit_bid again. Example: ${JSON.stringify(EXAMPLE)}` };
       },
       signal,
-      onEvent: (event) => options.onEvent?.(bidder, event),
+      onEvent: (event) => {
+        // The bidder will do the work, so its own count is the right one for the price of the work.
+        if (event.type === 'usage' && event.usage.inputTokens > 0) bytesPerToken ??= event.bytes / event.usage.inputTokens;
+        options.onEvent?.(bidder, event);
+      },
       ...(retryDelayMs !== undefined && { retryDelayMs }),
     });
-    return { bidder, end, spent: meter.spent };
+    return { bidder, end, spent: meter.spent, bytesPerToken: bytesPerToken ?? LIKELY_BYTES };
   }));
 
   const result: BidResult = { bids: [], failed: [], spent: answers.reduce((sum, answer) => sum + answer.spent, 0) };
-  for (const { bidder, end } of answers) {
+  for (const { bidder, end, bytesPerToken } of answers) {
     if (end.status !== 'finished') {
       const why =
         end.status === 'failed' ? end.error
@@ -153,6 +160,8 @@ export async function collectBids(options: {
       prices: bidder.prices,
       calibration: options.calibrationFor(bidder.model),
       startBytes: await startBytes(items, options.task, options.testCommand),
+      bytesPerToken,
+      fileBytes: options.fileBytes,
       items,
       approach,
       risk,

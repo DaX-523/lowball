@@ -74,6 +74,10 @@ The owner decided on 25 Dec 2026: correct the middle estimate first, then the ra
 | The hold-back in the limit is not corrected by calibration | It is about the worst case of one call. A model that is cheap on average can still send one long reply | Correct it too, and pause more often |
 | Ratios are saved with the version of the formula, and older ones are forgotten | A ratio to another plan means nothing | Mix them, and learn wrong numbers |
 | A model starts with what the evals measured, until this computer has 5 jobs of its own | The first quotes were the worst ones | Start from the plain formula |
+| Round numbers in the formula, not the ones with the smallest error | 15 deals of each model are few. The best row of a search over hundreds of settings would fit luck | Take the best row |
+| The formula has the same numbers for every model, and one correction for each | A model without any data then still gets a fair first quote | Fit every number for every model |
+| A step keeps 3,000 worst-case tokens free, although it is now planned with fewer | Real steps are uneven: one tool result can be 20 times bigger than the next | Make it smaller, for lower limits and more pauses |
+| Claude Sonnet starts without a correction | No eval mode takes its bid, so nothing was measured. Its first quotes can be wrong by a factor of two | Pay for a run with it |
 
 ### Changes to the hard tasks before the first run
 

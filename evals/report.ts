@@ -5,9 +5,9 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { showExact, type Micros } from '../packages/core/money.ts';
-import type { Kind } from '../packages/core/pricing.ts';
+import { BID_OUTPUT, LIKELY_BYTES, STEP_FILES, STEP_OUTPUT, STEP_OUTPUT_FILES, STEP_TOKENS, type Kind } from '../packages/core/pricing.ts';
 import { dealsOf } from './deals.ts';
-import { explain, median, PARTS, type Explained, type Part } from './explain.ts';
+import { explain, FIRST_FORMULA, median, PARTS, type Explained, type Part } from './explain.ts';
 import { isComplete, isDeal, loadResults, MODES, modesOf, paidFor, RESULTS_DIR, runKey, type EvalRun, type Mode, type Results, type ResultsFile } from './results.ts';
 
 export const README = path.resolve(import.meta.dirname, '../README.md');
@@ -222,7 +222,9 @@ function accuracy(results: Results): string[] {
 const ASSUMED: Record<Part, string> = {
   output: 'Tokens written per step', steps: 'Steps', start: 'Tokens in the first prompt', growth: 'Tokens added per step',
 };
-const whole = (value: number) => Math.round(value).toLocaleString('en-US');
+function whole(value: number): string {
+  return Math.round(value).toLocaleString('en-US');
+}
 const times = (value: number) => `${value.toFixed(1)}x`;
 
 /** What was wrong with the first quotes. The words are fixed, all numbers come from the two files. */
@@ -255,7 +257,14 @@ function whatWasOff({ file, data }: Source): string[] {
 }
 
 /** What was changed after that. */
-const CHANGED: string[] = [];
+const share = (value: number) => `${Math.round(value * 100)}%`;
+const CHANGED = [
+  'What changed after that, using only these tasks:',
+  '',
+  `- **Real sizes where we know them.** The tokens of the first prompt come from the bidder's own count, not from a guess of ${LIKELY_BYTES} bytes per token. A step adds ${STEP_TOKENS} tokens and ${share(STEP_FILES)} of the likely files, instead of ${whole(FIRST_FORMULA.stepTokens)} for every repo.`,
+  `- **Less writing.** A step writes ${STEP_OUTPUT} tokens and ${share(STEP_OUTPUT_FILES)} of the likely files, plus ${share(BID_OUTPUT)} of what the bidder announced. Before, it was ${FIRST_FORMULA.stepOutput} plus all of it.`,
+  '- **The middle is corrected first.** For each model, the estimate is multiplied by the median of real cost divided by plan. The likely range and the limit are then set around that number, so the limit comes down too.',
+];
 
 function failures(results: Results): string[] {
   const failed = results.tasks.filter((task) => MODES.some((mode) => !results.runs[runKey(task, mode)]!.passed));

@@ -1,7 +1,7 @@
 import type { JobEvent, JobState, NumberedEvent, TestReport } from '@lowball/core/events.ts';
 import { answer, MAX_OFFERS, type Choice } from '@lowball/core/haggle.ts';
 import { showExact, type Micros } from '@lowball/core/money.ts';
-import { price, type Kind } from '@lowball/core/pricing.ts';
+import { LIKELY_BYTES, price, type Kind } from '@lowball/core/pricing.ts';
 import type { LoopEvent } from './agent/loop.ts';
 import { collectBids, plannedBidCost, QUOTE_LIMIT } from './bids.ts';
 import { loadCalibration } from './calibration.ts';
@@ -260,7 +260,7 @@ export class Runner {
     const { lineup } = await this.#lineup(true);
     let spent = quoteCost;
     const quoteLimit = Math.min(QUOTE_LIMIT, this.#options.cap ?? QUOTE_LIMIT);
-    let { brief, task } = saved;
+    let { brief, task, fileBytes = 0 } = saved;
     const onEvent = (event: LoopEvent) => this.#fromLoop(id, event);
     const pauseWith = (why: string) => this.#append(id, [
       { type: 'quoted', spent }, { type: 'paused', reason: 'busy', why }, { type: 'state', state: 'paused' },
@@ -286,15 +286,15 @@ export class Runner {
           throw new Error(`Scouting did not work. ${end.status === 'failed' ? end.error : 'The scout did not send a brief that we can use.'}`);
         }
         brief = end.report satisfies Brief;
-        task = (await firstMessage(job, brief, { ws, sandbox, items: [], signal })).text;
+        ({ text: task, fileBytes } = await firstMessage(job, brief, { ws, sandbox, items: [], signal }));
       } finally {
         await sandbox.remove();
       }
-      this.#append(id, [{ type: 'brief', brief }, { type: 'quoted', spent }, { type: 'state', state: 'bidding' }], { quoteCost: spent, saved: { brief, task } });
+      this.#append(id, [{ type: 'brief', brief }, { type: 'quoted', spent }, { type: 'state', state: 'bidding' }], { quoteCost: spent, saved: { brief, task, fileBytes } });
     }
 
     const result = await collectBids({
-      job, brief, task, testCommand: brief.testCommand, bidders: lineup.bidders, connection, retryDelayMs, signal,
+      job, brief, task, fileBytes, testCommand: brief.testCommand, bidders: lineup.bidders, connection, retryDelayMs, signal,
       // Read now, so a quote cannot move while the user haggles.
       calibrationFor: await loadCalibration(home), limit: quoteLimit - spent,
       onEvent: (_bidder, event) => { if (event.type === 'waiting') onEvent(event); },
@@ -306,9 +306,9 @@ export class Runner {
       this.#append(id, failed);
       return pauseWith('Nobody sent a bid.');
     }
-    const bids = result.bids.map(({ model, name, voice, approach, risk, items, prices, startBytes, calibration, ...rest }) => ({
-      type: 'bid', model, name, voice, approach, risk, items, prices, startBytes, calibration,
-      ...price(items, { prices, startBytes, ...rest }, calibration),
+    const bids = result.bids.map(({ model, name, voice, approach, risk, items, prices, startBytes, bytesPerToken = LIKELY_BYTES, fileBytes = 0, calibration }) => ({
+      type: 'bid', model, name, voice, approach, risk, items, prices, startBytes, bytesPerToken, fileBytes, calibration,
+      ...price(items, { prices, startBytes, bytesPerToken, fileBytes }, calibration),
     }) as const);
     this.#append(id, [...bids, ...failed, { type: 'quoted', spent }, { type: 'state', state: 'haggling' }], { quoteCost: spent, saved: { bids: result.bids } });
   }

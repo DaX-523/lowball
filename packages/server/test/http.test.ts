@@ -160,7 +160,7 @@ describe('a job over HTTP', () => {
     expect(bids.brief?.testCommand).toBe('npm test');
 
     expect((await post(server, `jobs/${id}/take`, { counter: 1 })).status).toBe(409);
-    await post(server, `jobs/${id}/offer`, { model: nemotron, amount: 190_000, locked: ['tests'] });
+    await post(server, `jobs/${id}/offer`, { model: nemotron, amount: 110_000, locked: ['tests'] });
     const offered = await screen.until((view) => view.offers.at(-1)?.counter != null);
     expect(offered.offers[0]!.counter).toMatchObject({ kind: 'less', choice: { removed: [{ kind: 'docs' }] } });
     expect((await post(server, `jobs/${id}/take`, { counter: 1 })).status).toBe(200);

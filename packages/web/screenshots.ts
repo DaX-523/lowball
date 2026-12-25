@@ -54,7 +54,7 @@ async function play(browser: Browser, width: number, height: number) {
   await page.getByRole('heading', { name: 'Three bids are in' }).waitFor();
   await page.getByRole('checkbox', { name: 'Add tests for minutes conversion' }).check();
   await page.getByRole('radio', { name: 'Haggle with Nemotron Super' }).check();
-  await page.getByLabel('Your offer to Nemotron Super').fill('0.19');
+  await page.getByLabel('Your offer to Nemotron Super').fill('0.11');
   await page.getByRole('button', { name: 'Make an offer' }).click();
   await page.getByText('Left out: document the timeout unit in README.').waitFor();
   await snap(page, 'bids');

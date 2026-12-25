@@ -156,13 +156,15 @@ const Bid = z.object({
 
 `price(items, model, calibration)` is a pure function:
 
-- `S` is the total of `steps`. `B` is the starting context: system prompt, brief and likely files. `G` is the context added per step, 1,500 tokens to begin with.
-- Step `i` sends `B + i * G` input tokens. Charge new text at the model's cache-write price, or at its input price if it has no cache-write price. If the model has a cache-read price, charge the part already sent at that price.
-- Output is the total of `outputTokens`, plus 400 tokens per step for thinking and tool calls.
-- `mid` is the sum. The likely range is `low = mid * 0.7` to `high = mid * 1.6`.
+- `S` is the total of `steps`. `B` is the starting context: system prompt, tools, brief and likely files. Count its real bytes, and turn them into tokens with the bidder's own count: its provider has just told us how many tokens its bid call had. Without a count, take 4 bytes for a token.
+- `F` is the size of all likely files in tokens, counted the same way, 12,000 at most. `G` is the context added per step: 500 tokens plus 10% of `F`.
+- Step `i`, counted from 0, sends `B + i * G` input tokens. Charge new text at the model's cache-write price, or at its input price if it has no cache-write price. If the model has a cache-read price, charge the part already sent at that price.
+- Output is 250 tokens per step plus 5% of `F` per step, for thinking and tool calls, plus a quarter of the total of `outputTokens`: bidders announce far more than they write.
+- `plan` is the sum, and `mid` is the corrected plan (see Calibration). The likely range is `low = mid * 0.7` to `high = mid * 1.6`.
+- The first formula used 1,500 and 400 fixed tokens and all of `outputTokens`. Its quotes were about four times too high. The numbers above were chosen on one half of the eval tasks (section 12).
 - **The deal limit** is the largest value, over every planned call, of: limit multiplier x planned cost of the calls before it, plus the hold-back for that call. It is never below `high`.
 - The limit multiplier is the `high` multiplier, but never less than 1.5. With less, nothing pauses, but the wrap-up message (section 7) comes too early on most exact quotes.
-- The hold-back for a planned call is the least the meter would accept for it (section 7): its worst-case input plus 1,000 output tokens. For text that does not exist yet, count 4 bytes per token.
+- The hold-back for a planned call is the least the meter would accept for it (section 7): its worst-case input plus 1,000 output tokens. For text that does not exist yet, keep 3,000 worst-case tokens per step free, or more if `G` needs it.
 
 Without this, small deals pause too early: the meter needs room for the worst case of the next call, and `high` alone does not leave it.
 
@@ -312,7 +314,7 @@ type Event =
   | { type: 'note'; text: string }
   | { type: 'brief'; brief: Brief }
   | { type: 'bid'; model: string; name: string; items: Item[]; low: number; mid: number; high: number; limit: number;
-      prices: Prices; startBytes: number; calibration: Calibration }   // enough to price it again in the browser
+      prices: Prices; startBytes: number; bytesPerToken: number; fileBytes: number; calibration: Calibration }   // enough to price it again in the browser
   | { type: 'no_bid'; name: string; why: string }
   | { type: 'quoted'; spent: number }                                  // scouting and bids so far
   | { type: 'offer'; model: string; amount: number; locked: Kind[] }

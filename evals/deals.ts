@@ -11,8 +11,8 @@ export type DealRecord = {
   name: string;
   items: BidItem[];
   startBytes: number;
-  /** Bytes of the likely files that are not in the first message. */
-  unseenBytes: number;
+  /** Bytes of all likely files. */
+  fileBytes: number;
   prices: ModelPrices;
   quote: Quote;
   spent: number;
@@ -32,7 +32,7 @@ export function dealsOf(results: Results): DealRecord[] {
     const dropped = new Set(run.dropped.map(({ title }) => title));
     return [{
       task, mode, model: run.model, name: run.name, items: bid.items.filter(({ title }) => !dropped.has(title)), startBytes: bid.startBytes,
-      unseenBytes: (quote.files ?? []).reduce((sum, { bytes, shown }) => sum + Math.max(0, bytes - shown), 0),
+      fileBytes: (quote.files ?? []).reduce((sum, { bytes }) => sum + bytes, 0),
       prices: run.prices, quote: run.quote, spent: run.spent, finished: run.endedEarly === null, calls: run.calls, bidCalls: quote.calls?.[run.model] ?? [],
     }];
   }));

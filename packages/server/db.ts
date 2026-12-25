@@ -18,6 +18,8 @@ export type SavedJob = {
   brief: Brief | null;
   /** The agent's first message. */
   task: string | null;
+  /** The size of all likely files. Older jobs do not have it. */
+  fileBytes?: number;
   bids: BidResult['bids'];
   deal: Deal | null;
 };

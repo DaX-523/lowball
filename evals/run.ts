@@ -265,7 +265,7 @@ async function quoteTask(context: Context, task: Task): Promise<TaskQuote> {
     if (signal.aborted) throw new Stop('Stopped.');
     for (let tries = 0; quote.message && missing().length > 0; tries++) {
       const { bids, failed, spent } = await collectBids({
-        job: task.job, brief: quote.brief!, task: quote.message, testCommand: task.test, bidders: missing(), connection, retryDelayMs,
+        job: task.job, brief: quote.brief!, task: quote.message, fileBytes: quote.files!.reduce((sum, { bytes }) => sum + bytes, 0), testCommand: task.test, bidders: missing(), connection, retryDelayMs,
         // The same rules for every quote, so the order of the tasks does not matter.
         calibrationFor: startCalibration, limit: QUOTE_LIMIT - quote.spent, onEvent: ({ model }, event) => keep(model, event),
       });

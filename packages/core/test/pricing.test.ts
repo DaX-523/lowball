@@ -39,20 +39,35 @@ describe('prices from OpenRouter', () => {
 
 describe('a quote', () => {
   it('matches a sum done by hand', () => {
-    // 2 steps, 600 + 2 * 400 = 1,400 output tokens. The start is 8,000 bytes: 2,000 tokens likely, 4,000 at worst.
+    // 2 steps, 2 * 250 + 600 / 4 = 650 output tokens. The start is 8,000 bytes: 2,000 tokens likely, 4,000 at worst.
     const model = { prices: terra, startBytes: 8_000 };
     const calls = planCalls([item('core', 2, 600)], model);
-    // Call 1: 3,500 new tokens at 1.25, 700 output at 5. Held: 4,000 + 3,000 input at 1.25, 1,000 output at 5.
-    // Call 2: 3,500 seen at 0.05, 1,500 new at 1.25, 700 output at 5. Held: 3,500 + 3,000 input, 1,000 output.
-    expect(calls.map((call) => call.cost / 1e6)).toEqual([7_875, 5_550]);
-    expect(calls.map((call) => call.holdBack / 1e6)).toEqual([13_750, 13_125]);
+    // Call 1: 2,000 new tokens at 1.25, 325 output at 5. Held: 4,000 + 3,000 input at 1.25, 1,000 output at 5.
+    // Call 2: 2,000 seen at 0.05, 500 new at 1.25, 325 output at 5. Held: 2,000 + 3,000 input, 1,000 output.
+    expect(calls.map((call) => call.cost / 1e6)).toEqual([4_125, 2_350]);
+    expect(calls.map((call) => call.holdBack / 1e6)).toEqual([13_750, 11_250]);
     expect(price([item('core', 2, 600)], model)).toEqual({
-      low: 9_398, // 13,425 * 0.7, rounded up
-      mid: 13_425,
-      high: 21_480, // 13,425 * 1.6
-      limit: 25_725, // 7,875 * 1.6 + 13,125
-      plan: 13_425,
+      low: 4_533, // 6,475 * 0.7, rounded up
+      mid: 6_475,
+      high: 10_360, // 6,475 * 1.6
+      limit: 17_850, // 4,125 * 1.6 + 11,250
+      plan: 6_475,
     });
+  });
+
+  it('uses real sizes where they are known', () => {
+    // This model counts 5 bytes for a token, so 8,000 bytes are 1,600 tokens. The files are 20,000 bytes, so 4,000 tokens.
+    const model = { prices: terra, startBytes: 8_000, bytesPerToken: 5, fileBytes: 20_000 };
+    const calls = planCalls([item('core', 2, 600)], model);
+    // Each step adds 500 + 10% of the files, and writes 250 + 5% of the files and its part of the bid.
+    expect(calls.map((call) => call.contextTokens)).toEqual([1_600, 2_500]);
+    expect(calls.map((call) => call.outputTokens)).toEqual([525, 525]);
+    // The worst case does not believe any count: it stays at 2 bytes for a token.
+    expect(calls[0]!.holdBack / 1e6).toBe(13_750);
+    // More to read costs more, but only up to a point.
+    const at = (fileBytes: number) => price([item('core', 8, 600)], { ...model, fileBytes }).mid;
+    expect(at(0)).toBeLessThan(at(20_000));
+    expect(at(60_000)).toBe(at(6_000_000));
   });
 
   it('corrects the middle first, and then applies the range and the limit to the corrected number', () => {
@@ -60,11 +75,11 @@ describe('a quote', () => {
     const items = [item('core', 2, 600)];
     // The same deal as above, for a model whose jobs cost 40% of the plan.
     expect(price(items, model, { middle: 0.4, low: 0.8, high: 1.2 })).toEqual({
-      low: 4_296, // 5,370 * 0.8
-      mid: 5_370, // 13,425 * 0.4
-      high: 6_444, // 5,370 * 1.2
-      limit: 17_850, // 7,875 * 0.4 * 1.5 + 13,125. What is held back for a call is never corrected
-      plan: 13_425,
+      low: 2_072, // 2,590 * 0.8
+      mid: 2_590, // 6,475 * 0.4
+      high: 3_108, // 2,590 * 1.2
+      limit: 13_750, // What is held back for the first call, and that is never corrected. The second needs 4,125 * 0.4 * 1.5 + 11,250
+      plan: 6_475,
     });
     // Recordings from before this was learned have no middle.
     expect(price(items, model, { low: 0.7, high: 1.6 } as Calibration)).toEqual(price(items, model));
@@ -84,7 +99,7 @@ describe('a quote', () => {
     const random = seeded(2);
     for (let run = 0; run < 3_000; run++) {
       const { prices } = bidders[random(3)]!;
-      const model = { prices, startBytes: 2_000 + random(200_000) };
+      const model = { prices, startBytes: 2_000 + random(200_000), fileBytes: random(100_000), bytesPerToken: 2 + random(300) / 100 };
       const calibration = { middle: 0.2 + random(200) / 100, low: 0.5 + random(50) / 100, high: 1 + random(150) / 100 };
       const items = [item('core', 1 + random(12), 50 + random(20_000))];
       const quote = price(items, model, calibration);
@@ -106,7 +121,7 @@ describe('a quote', () => {
   it('shares out the output without losing a token', () => {
     const calls = planCalls([item('core', 7, 1_000), item('tests', 4, 333)], { prices: terra, startBytes: 1 });
     expect(calls.length).toBe(11);
-    expect(calls.reduce((sum, call) => sum + call.outputTokens, 0)).toBe(1_333 + 11 * 400);
+    expect(calls.reduce((sum, call) => sum + call.outputTokens, 0)).toBe(Math.ceil(1_333 / 4) + 11 * 250);
     expect(picosToMicros(calls[0]!.cost)).toBeGreaterThan(0);
   });
 });

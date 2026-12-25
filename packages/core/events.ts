@@ -76,7 +76,7 @@ export const JobEvent = z.discriminatedUnion('type', [
     model: z.string(), name: z.string(), voice: z.enum(['brisk', 'plain', 'careful'] satisfies Voice[]),
     approach: z.string(), risk: z.enum(['low', 'medium', 'high']), items: z.array(BidItem),
     low: amount, mid: amount, high: amount, limit: amount,
-    prices: Prices, startBytes: z.number(), calibration: z.object({ middle: z.number(), low: z.number(), high: z.number() }),
+    prices: Prices, startBytes: z.number(), bytesPerToken: z.number(), fileBytes: z.number(), calibration: z.object({ middle: z.number(), low: z.number(), high: z.number() }),
   }),
   on('no_bid', { name: z.string(), why: z.string() }),
   /** What scouting and bids have cost so far. */

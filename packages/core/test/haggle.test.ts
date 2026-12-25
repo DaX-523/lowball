@@ -64,8 +64,8 @@ describe('an offer', () => {
   });
 
   it('shows real numbers under a cent, so the user can haggle over them', () => {
-    const { lowest, line } = answer(1_500, bids, [], cheap);
-    expect(line).toContain(`Can't do it for $0.0015. My lowest price is ${showExact(lowest!.quote.limit)}.`);
+    const { lowest, line } = answer(500, bids, [], cheap);
+    expect(line).toContain(`Can't do it for $0.0005. My lowest price is ${showExact(lowest!.quote.limit)}.`);
     expect(line).not.toContain('under');
   });
 

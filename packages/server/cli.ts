@@ -174,13 +174,14 @@ async function agree(setup: Setup, prepared: Prepared, values: Values) {
   say('\nScouting the repo...');
   let brief: Brief;
   let task: string;
+  let fileBytes: number;
   let spent: Micros = 0;
   const sandbox = await Sandbox.start(prepared.docker, prepared.image, ws);
   try {
     const found = await scoutUntilDone(setup, prepared, sandbox, values.job, quoteLimit);
     ({ spent } = found);
     brief = { ...found.brief, testCommand: values.test ?? found.brief.testCommand, installCommand: values.install ?? found.brief.installCommand };
-    task = (await firstMessage(values.job, brief, { ws, sandbox, items: [], signal: io.signal })).text;
+    ({ text: task, fileBytes } = await firstMessage(values.job, brief, { ws, sandbox, items: [], signal: io.signal }));
   } finally {
     await sandbox.remove();
   }
@@ -190,7 +191,7 @@ async function agree(setup: Setup, prepared: Prepared, values: Values) {
 
   say('\nAsking for bids...');
   const result = await collectBids({
-    job: values.job, brief, task, testCommand: brief.testCommand, bidders: lineup.bidders, calibrationFor, connection,
+    job: values.job, brief, task, fileBytes, testCommand: brief.testCommand, bidders: lineup.bidders, calibrationFor, connection,
     limit: quoteLimit - spent, retryDelayMs, signal: io.signal,
     onEvent: (bidder, event) => { if (event.type === 'waiting') say(`  ${bidder.name}: ${waiting(event)}`); },
   });

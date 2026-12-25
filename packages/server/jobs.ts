@@ -147,7 +147,7 @@ export async function reopenJob(id: string, home?: string): Promise<Prepared> {
 export type LikelyFile = { path: string; bytes: number; shown: number };
 
 /** The first message for the agent: the job, the brief and the start of each likely file. */
-export async function firstMessage(job: string, brief: Brief, ctx: ToolContext): Promise<{ text: string; files: LikelyFile[] }> {
+export async function firstMessage(job: string, brief: Brief, ctx: ToolContext): Promise<{ text: string; files: LikelyFile[]; fileBytes: number }> {
   const files: Array<{ path: string; text: string }> = [];
   const sizes: LikelyFile[] = [];
   let left = FILES_BYTES;
@@ -162,7 +162,7 @@ export async function firstMessage(job: string, brief: Brief, ctx: ToolContext):
     files.push({ path: file, text });
     left -= Buffer.byteLength(text);
   }
-  return { text: buildTask(job, brief, files), files: sizes };
+  return { text: buildTask(job, brief, files), files: sizes, fileBytes: sizes.reduce((sum, { bytes }) => sum + bytes, 0) };
 }
 
 /** Whole lines only, with a note that says how to read the rest. */
