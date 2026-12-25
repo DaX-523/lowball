@@ -21,12 +21,13 @@ export type LoopEvent =
   /** A call failed, and there will be another try after this many seconds. */
   | { type: 'waiting'; seconds: number; attempt: number; why: string };
 
-export type PauseReason = 'limit' | 'repeat' | 'busy';
+/** `restart` never comes from the loop: the server was stopped in the middle of the job. */
+export type PauseReason = 'limit' | 'repeat' | 'busy' | 'user' | 'restart';
 
 export type LoopEnd<R = FinishReport> =
   | { status: 'finished'; report: R }
   | { status: 'stopped'; reason: 'cancelled' | 'steps' | 'no_finish' }
-  | { status: 'paused'; reason: 'limit' | 'repeat' }
+  | { status: 'paused'; reason: 'limit' | 'repeat' | 'user' | 'restart' }
   | { status: 'paused'; reason: 'busy'; why: string }
   | { status: 'failed'; error: string };
 
@@ -51,12 +52,14 @@ export type LoopOptions<R = FinishReport> = Omit<CallOptions, 'onWait'> & {
   words?: LoopWords;
   /** Carries on with a job that was paused, for example after the user added money. */
   resume?: { messages: ModelMessage[]; steps: number } | undefined;
+  /** Called before every call, when the history is complete, so a job can be saved and carried on later. */
+  onProgress?: (progress: { messages: ModelMessage[]; steps: number }) => void;
 };
 
 export type LoopResult<R = FinishReport> = { end: LoopEnd<R>; steps: number; messages: ModelMessage[] };
 
 export async function runLoop<R = FinishReport>(options: LoopOptions<R>): Promise<LoopResult<R>> {
-  const { signal, runTool, onEvent = () => {}, maxSteps = MAX_STEPS, words = WORK_WORDS } = options;
+  const { signal, pause, runTool, onEvent = () => {}, maxSteps = MAX_STEPS, words = WORK_WORDS } = options;
   const messages: ModelMessage[] = options.resume?.messages ?? [{ role: 'user', content: options.task }];
   const repeats = new Map<string, number>();
   // A resumed job starts with this unset, so the wrap-up message can come again after more money.
@@ -66,6 +69,9 @@ export async function runLoop<R = FinishReport>(options: LoopOptions<R>): Promis
   let cutOffs = 0;
   let steps = options.resume?.steps ?? 0;
   const stop = (end: LoopEnd<R>) => ({ end, steps, messages });
+  /** A user who can carry on later gets a pause. Without that, a stopped job is over. */
+  const stopped = (): LoopEnd<R> => (pause?.aborted ? { status: 'paused', reason: 'user' } : { status: 'stopped', reason: 'cancelled' });
+  const isStopped = () => Boolean(signal?.aborted || pause?.aborted);
   const callOptions: CallOptions = { ...options, onWait: (wait) => onEvent({ type: 'waiting', ...wait }) };
 
   const prepare = () => {
@@ -79,7 +85,8 @@ export async function runLoop<R = FinishReport>(options: LoopOptions<R>): Promis
   };
 
   while (true) {
-    if (signal?.aborted) return stop({ status: 'stopped', reason: 'cancelled' });
+    options.onProgress?.({ messages, steps });
+    if (isStopped()) return stop(stopped());
     if (steps >= maxSteps) return stop({ status: 'stopped', reason: 'steps' });
 
     if (contextTokens > COMPACT_ABOVE) {
@@ -92,7 +99,7 @@ export async function runLoop<R = FinishReport>(options: LoopOptions<R>): Promis
     }
 
     const call = await callModel(callOptions, messages, prepare);
-    if (call.kind === 'cancelled') return stop({ status: 'stopped', reason: 'cancelled' });
+    if (call.kind === 'cancelled') return stop(stopped());
     if (call.kind === 'limit') return stop({ status: 'paused', reason: 'limit' });
     if (call.kind === 'busy') return stop({ status: 'paused', reason: 'busy', why: call.why });
     if (call.kind === 'failed') return stop({ status: 'failed', error: call.why });
@@ -144,9 +151,9 @@ export async function runLoop<R = FinishReport>(options: LoopOptions<R>): Promis
       let outcome: ToolOutcome<R>;
       if (end) {
         outcome = { ok: false, output: 'Not run: the job had already stopped.' };
-      } else if (signal?.aborted) {
-        end = { status: 'stopped', reason: 'cancelled' };
-        outcome = { ok: false, output: 'Not run: the job was cancelled.' };
+      } else if (isStopped()) {
+        end = stopped();
+        outcome = { ok: false, output: 'Not run: the user stopped the job.' };
       } else if (count >= REPEAT_PAUSE) {
         end = { status: 'paused', reason: 'repeat' };
         outcome = { ok: false, output: `Not run: this is the same call for the ${count}th time. The job is paused.` };

@@ -3,5 +3,10 @@
   "private": true,
   "type": "module",
   "version": "0.0.0",
-  "exports": { "./*": "./*" }
+  "exports": {
+    "./*": "./*"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
 }

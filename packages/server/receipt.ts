@@ -1,27 +1,8 @@
+import type { Receipt } from '@lowball/core/events.ts';
 import type { Micros } from '@lowball/core/money.ts';
-import type { Quote } from '@lowball/core/pricing.ts';
 import type { Deal, JobResult } from './jobs.ts';
 
-type Status = 'done' | 'partial' | 'not_done' | 'not_reported';
-
-/** What was done, what was skipped and what it cost. The screen adds nothing to this. */
-export type Receipt = {
-  items: Array<{ title: string; status: Status; note?: string }>;
-  notIncluded: string[];
-  tests: { before: boolean | null; after: boolean | null; verdict: string };
-  /** Scouting and bids. Paid apart from the deal. */
-  quoteCost: Micros;
-  workCost: Micros;
-  total: Micros;
-  limit: Micros;
-  left: Micros;
-  likely: Quote | null;
-  /** Calls that cost more than the meter held back. This should be 0, and is never hidden. */
-  reserveMisses: number;
-  tools: Record<string, number>;
-  /** Dev mode: free models, charged at the prices of the paid ones. Nobody paid this. */
-  testPrices: boolean;
-};
+export type { Receipt };
 
 export function makeReceipt(deal: Deal, result: JobResult, quoteCost: Micros, testPrices: boolean): Receipt {
   const { end } = result;
@@ -33,6 +14,9 @@ export function makeReceipt(deal: Deal, result: JobResult, quoteCost: Micros, te
     }),
     notIncluded: deal.notIncluded,
     tests: { before: result.before?.passed ?? null, after: result.after?.passed ?? null, verdict: result.verdict },
+    summary: end.status === 'finished' ? end.report.summary : null,
+    endedEarly: whyEarly(end),
+    steps: result.steps,
     quoteCost,
     workCost: result.spent,
     total: quoteCost + result.spent,
@@ -43,4 +27,19 @@ export function makeReceipt(deal: Deal, result: JobResult, quoteCost: Micros, te
     tools: result.tools,
     testPrices,
   };
+}
+
+function whyEarly(end: JobResult['end']): string | null {
+  if (end.status === 'finished') return null;
+  if (end.status === 'failed') return end.error;
+  if (end.reason === 'busy') return end.why;
+  return {
+    limit: 'The next call could cross the limit.',
+    repeat: 'The agent kept doing the same thing.',
+    user: 'You stopped it.',
+    cancelled: 'You stopped it.',
+    restart: 'Lowball was restarted.',
+    steps: 'It used all of its steps.',
+    no_finish: 'The agent stopped without a report.',
+  }[end.reason];
 }

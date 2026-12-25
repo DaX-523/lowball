@@ -92,23 +92,36 @@ async function mustWorkGit(ws: Workspace, args: string[]): Promise<string> {
   return result.stdout;
 }
 
-// ---------------------------------------------------------------- create and undo
+// ---------------------------------------------------------------- the user's repo
 
-export async function createWorkspace(
-  repoPath: string,
-  home = defaultHome(),
-): Promise<{ ws: Workspace; dirty: boolean }> {
-  const start = await fs.realpath(repoPath).catch(() => {
+export type RepoInfo = { repo: string; name: string; base: string; /** null when no branch is checked out. */ branch: string | null; dirty: boolean };
+
+/** Looks at the user's repo without changing it. Says in plain words why a folder cannot be used. */
+export async function describeRepo(repoPath: string): Promise<RepoInfo> {
+  const start = await fs.realpath(repoPath.replace(/^~(?=\/|$)/, os.homedir())).catch(() => {
     throw new WorkspaceError(`There is no folder at ${repoPath}`);
   });
+  if (!(await fs.stat(start)).isDirectory()) throw new WorkspaceError(`${repoPath} is a file, not a folder`);
   const top = await tryGit(['rev-parse', '--show-toplevel'], start);
   if (top.code !== 0) throw new WorkspaceError(`${repoPath} is not a git repo`);
   const repo = top.stdout.trim();
   const head = await tryGit(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], repo);
   if (head.code !== 0) throw new WorkspaceError('This repo has no commits yet. Make one first.');
-  const base = head.stdout.trim();
-  const commonDir = (await git(['rev-parse', '--path-format=absolute', '--git-common-dir'], repo)).trim();
   const dirty = (await git(['status', '--porcelain'], repo)).trim() !== '';
+  return { repo, name: path.basename(repo), base: head.stdout.trim(), branch: await currentBranch(repo), dirty };
+}
+
+const currentBranch = async (repo: string) => (await git(['branch', '--show-current'], repo)).trim() || null;
+
+// ---------------------------------------------------------------- create and undo
+
+export async function createWorkspace(
+  repoPath: string,
+  home = defaultHome(),
+): Promise<{ ws: Workspace; info: RepoInfo }> {
+  const info = await describeRepo(repoPath);
+  const { repo, base } = info;
+  const commonDir = (await git(['rev-parse', '--path-format=absolute', '--git-common-dir'], repo)).trim();
 
   const id = randomBytes(4).toString('hex');
   await fs.mkdir(path.join(home, 'jobs'), { recursive: true });
@@ -130,7 +143,7 @@ export async function createWorkspace(
 
     ws.hidden = await findHidden(ws);
     await saveWorkspace(ws);
-    return { ws, dirty };
+    return { ws, info };
   } catch (error) {
     await removeWorkspace(ws).catch(() => {});
     throw error;
@@ -186,7 +199,26 @@ async function unlock(target: string): Promise<void> {
 
 // ---------------------------------------------------------------- what changed
 
-export type Change = { path: string; added: number; removed: number };
+export type Change = {
+  path: string;
+  added: number;
+  removed: number;
+  /** Why this file can run code later, outside the sandbox. */
+  runs?: string;
+};
+
+/** Files that a tool runs by itself, or that say what it runs. The user should look at these before applying. */
+const RUNS_LATER: Array<[RegExp, string]> = [
+  [/(^|\/)package\.json$/, 'package scripts'],
+  [/(^|\/)(\.npmrc|\.yarnrc(\.yml)?|\.pnpmfile\.c?js)$/, 'package manager settings'],
+  [/^\.github\/(workflows|actions)\/|^\.gitlab-ci\.yml$|^\.circleci\/|^\.buildkite\/|(^|\/)(Jenkinsfile|azure-pipelines\.yml|\.travis\.yml|bitbucket-pipelines\.yml)$/i, 'CI file'],
+  [/^(\.husky|\.githooks|hooks)\/|(^|\/)(\.?lefthook\.ya?ml|\.pre-commit-config\.yaml)$/, 'git hook'],
+  [/(^|\/)(Dockerfile|Containerfile)[^/]*$|\.dockerfile$|(^|\/)(docker-)?compose[^/]*\.ya?ml$/i, 'Docker file'],
+  [/(^|\/)(Makefile|Justfile|Rakefile|setup\.py|conftest\.py|build\.rs|\.envrc)$/i, 'build or test script'],
+  [/^\.(vscode|idea|devcontainer)\//, 'editor settings'],
+  [/(^|\/)\.gitattributes$/, 'git settings'],
+];
+export const runsLater = (file: string): string | undefined => RUNS_LATER.find(([pattern]) => pattern.test(file))?.[1];
 
 export async function diffWorkspace(ws: Workspace): Promise<{ patch: string; files: Change[] }> {
   await unlock(ws.work);
@@ -197,9 +229,39 @@ export async function diffWorkspace(ws: Workspace): Promise<{ patch: string; fil
   const numstat = await mustWorkGit(ws, [...diff, '--numstat', '-z', ws.base]);
   const files = numstat.split('\0').filter(Boolean).map((line) => {
     const [added, removed, ...rest] = line.split('\t');
-    return { path: rest.join('\t'), added: Number(added) || 0, removed: Number(removed) || 0 };
+    const file = rest.join('\t');
+    const runs = runsLater(file);
+    return { path: file, added: Number(added) || 0, removed: Number(removed) || 0, ...(runs && { runs }) };
   });
+  const links = await mustWorkGit(ws, [...diff, '--raw', '-z', ws.base]);
+  for (const [, file] of links.matchAll(/:\d{6} 120000 \S+ \S+ [A-Z]\d*\0([^\0]+)/g)) {
+    const change = files.find((entry) => entry.path === file);
+    if (change) change.runs = 'link to another place';
+  }
   return { patch, files };
+}
+
+/** Freezes what the user is about to review, so what they apply is exactly what they saw. */
+export async function savePatch(ws: Workspace): Promise<void> {
+  const patch = await mustWorkGit(ws, ['diff', '--cached', '--binary', '--full-index', '--no-ext-diff', '--no-textconv', '--no-color', '--no-renames', ws.base]);
+  await fs.writeFile(patchFile(ws), patch);
+}
+const patchFile = (ws: Workspace) => path.join(ws.jobDir, 'changes.patch');
+
+/**
+ * Puts the reviewed changes into the user's own files, all of them or none. It does not commit:
+ * a commit has the user's name on it, so that is theirs to make.
+ */
+export async function applyPatch(ws: Workspace, branch: string | null): Promise<void> {
+  const now = await currentBranch(ws.repo);
+  if (now !== branch) {
+    const named = (name: string | null) => name ?? 'no branch';
+    throw new WorkspaceError(`This job started on ${named(branch)}, and your repo is on ${named(now)} now. Switch back to ${named(branch)}, then apply again. Nothing was changed.`);
+  }
+  const applied = await tryGit(['apply', '--whitespace=nowarn', patchFile(ws)], ws.repo);
+  if (applied.code !== 0) {
+    throw new WorkspaceError(`Your files have changed since this job started, and the changes do not fit any more. Nothing was applied. Git said: ${applied.stderr.trim()}`);
+  }
 }
 
 /**

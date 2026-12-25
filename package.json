@@ -9,15 +9,20 @@
     "packages/*"
   ],
   "scripts": {
+    "build": "vite build packages/web --config packages/web/vite.config.ts",
+    "start": "npm run --silent build && node --env-file-if-exists=.env packages/server/main.ts",
+    "recorded": "npm run --silent build && node packages/server/test/serve-recorded.ts",
+    "screenshots": "npm run --silent build && node packages/web/screenshots.ts",
     "lowball": "node --env-file-if-exists=.env packages/server/cli.ts",
     "sample": "node samples/make.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p packages/core/tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p packages/core/tsconfig.json && tsc --noEmit -p packages/web/tsconfig.json",
     "test": "vitest run",
     "evals:check": "node evals/check.ts"
   },
   "devDependencies": {
     "@types/dockerode": "^4.0.2",
     "@types/node": "^24.19.5",
+    "playwright-core": "^1.66.1",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   }

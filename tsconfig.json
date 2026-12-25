@@ -15,5 +15,6 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["packages/**/*.ts", "samples/*.ts", "evals/*.ts", "vitest.config.ts"]
+  "include": ["packages/**/*.ts", "samples/*.ts", "evals/*.ts", "vitest.config.ts"],
+  "exclude": ["node_modules", "packages/web"]
 }

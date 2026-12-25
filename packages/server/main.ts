@@ -1,0 +1,57 @@
+import { existsSync } from 'node:fs';
+import * as path from 'node:path';
+import { Store } from './db.ts';
+import { startServer, type LocalServer } from './http.ts';
+import type { Connection } from './models.ts';
+import { recordTo } from './openrouter.ts';
+import { Runner } from './runner.ts';
+import { defaultHome } from './workspace.ts';
+
+export const WEB_ROOT = path.resolve(import.meta.dirname, '../web/dist');
+const PORT = 4141;
+
+export type LowballOptions = { connection: Connection; dev: boolean; home: string; port: number; webRoot?: string; retryDelayMs?: number };
+
+/** The database first, because its lock keeps a second server away from jobs that are still running. */
+export async function openLowball({ port, webRoot = WEB_ROOT, ...options }: LowballOptions): Promise<LocalServer> {
+  const store = new Store(options.home);
+  try {
+    const runner = new Runner({ ...options, store });
+    await runner.restore();
+    const server = await startServer({ runner, store, webRoot, port });
+    return {
+      ...server,
+      close: async () => {
+        await server.close();
+        await runner.close();
+        store.close();
+      },
+    };
+  } catch (error) {
+    store.close();
+    throw error;
+  }
+}
+
+if (import.meta.main) {
+  const { OPENROUTER_API_KEY: apiKey, LOWBALL_DEV, LOWBALL_RECORD, LOWBALL_PORT } = process.env;
+  try {
+    if (!apiKey) throw new Error('OPENROUTER_API_KEY is not set. Put it in .env in the lowball folder.');
+    if (!existsSync(path.join(WEB_ROOT, 'index.html'))) throw new Error('The web page is not built yet. Run: npm run build');
+    const dev = LOWBALL_DEV === '1';
+    const server = await openLowball({
+      connection: { apiKey, ...(LOWBALL_RECORD && { fetch: recordTo(LOWBALL_RECORD) }) },
+      dev, home: defaultHome(), port: Number(LOWBALL_PORT) || PORT,
+      ...(dev && { retryDelayMs: 5_000 }),
+    });
+    console.log(`Lowball is running${dev ? ' with free models and test prices' : ''}. Open this link:\n\n  ${server.url}\n\nThe link holds a secret, so do not share it. Press Ctrl+C to stop.`);
+    process.once('SIGINT', () => {
+      console.log('\nStopping. Jobs that are running are paused, and you can carry on with them next time.');
+      void server.close().then(() => process.exit(0));
+    });
+  } catch (error) {
+    const busy = (error as NodeJS.ErrnoException).code === 'EADDRINUSE';
+    console.error(busy ? `Port ${Number(LOWBALL_PORT) || PORT} is taken. Choose another one with LOWBALL_PORT.` : error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  }
+}

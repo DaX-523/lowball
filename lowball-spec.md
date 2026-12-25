@@ -44,9 +44,10 @@ Checked on 24 Dec 2026: these versions install together with no conflicts. Use N
 | Models | `ai` 7 and `@openrouter/ai-sdk-provider` 3, one OpenRouter key |
 | Sandbox | Docker through `dockerode` |
 | Storage | `better-sqlite3` and `drizzle-orm` |
-| Web | Vite 8, React 19, Tailwind 4, Zustand 5 |
+| Web | Vite 8, React 19 with `react-dom`, Tailwind 4 with `@tailwindcss/vite`, Zustand 5 |
 | Fonts | `@fontsource-variable/archivo` and `dseg`, both free to use (OFL) |
 | Checks | Zod 4, Vitest 5 |
+| Only while developing | `@types/node`, `@types/dockerode`, `@types/ws`, `@types/better-sqlite3`, `@types/react`, `@types/react-dom`, and `playwright-core` with the installed Chrome for browser tests and pictures |
 
 ```
 lowball/
@@ -55,12 +56,16 @@ lowball/
     pricing.ts       price of a set of items on a model
     haggle.ts        answers an offer
     events.ts        event types (Zod)
+    view.ts          turns events into what the screen shows
   packages/server/
     agent/loop.ts    the hand-written loop
     agent/tools.ts   tool definitions and checks
     agent/context.ts compaction
     meter.ts         reserve and settle
-    scout.ts bids.ts jobs.ts sandbox.ts workspace.ts db.ts http.ts
+    scout.ts bids.ts jobs.ts sandbox.ts workspace.ts
+    db.ts            jobs and events in SQLite
+    runner.ts        moves a job from one state to the next
+    http.ts main.ts  the local server
   packages/web/
   evals/             tasks, runner, results
   docs/HOW_IT_WORKS.md
@@ -111,7 +116,7 @@ draft -> scouting -> bidding -> haggling -> installing -> running -> review -> a
                                                           paused
 ```
 
-Any state can go to `cancelled` or `failed`. Save every change, so a restart shows the right state. A job that was `running` when the server died comes back as `paused`, never as `running`.
+Any state can go to `cancelled` or `failed`. Save every change, so a restart shows the right state. A job that was `running` when the server died comes back as `paused`, never as `running`. A call that was under way at that moment has an unknown cost, so its full hold counts as spent. Scouting and bidding also come back as `paused`.
 
 1. **Draft.** The user picks a local git repo and writes the job. If the repo has uncommitted changes, say that the job starts from the last commit.
 2. **Scouting.** The scout model gets read-only tools, at most 8 steps. It returns a brief: summary, stack, install command, test command, up to 8 likely files, and risks.
@@ -120,6 +125,10 @@ Any state can go to `cancelled` or `failed`. Save every change, so a restart sho
 5. **Installing.** Show the exact install command and ask first. This is the only step with network access.
 6. **Running.** Run the tests once before the agent starts and save the result as the baseline. Then run the loop.
 7. **Review.** Show the diff and the receipt. Nothing touches the user's branch until they press Apply.
+
+**Stop** lets the model call that is under way finish, so that its real cost is known, and then pauses. **Stop now** cuts it off, and its full hold stays counted. Before there is a deal, stopping cancels the job.
+
+**Apply** puts the changes in the user's files and makes no commit. It is all or nothing. If the user is on another branch now, or a change does not fit, nothing is touched and the reason is shown.
 
 The scout's first message already holds the list of files and the package file, because it has few steps. It sends the brief through a tool call, `submit_brief`. If a scout is busy, the user can try again. If the user quits, or there is no usable brief, nothing is left behind.
 
@@ -282,25 +291,37 @@ Install from the lockfile with scripts off (`npm ci --ignore-scripts`). If Docke
 
 **Git hooks.** Run every git command from the server with `-c core.hooksPath=/dev/null`, so a hook the agent edited cannot run on the host. In review, mark files that can run code later: package scripts, CI files, hooks and Dockerfiles.
 
-**Local server.** Listen on `127.0.0.1` only. Print a link with a random token. Check the token, the `Host` header and the `Origin` header on every request and on the WebSocket. Without this, any web page the user opens could talk to Lowball.
+**Local server.** Listen on `127.0.0.1` only. Print a link with a random token. Check the token, the `Host` header and the `Origin` header on every request and on the WebSocket. Without this, any web page the user opens could talk to Lowball. The token is part of the path, so the page needs no cookie, and a strict content policy only lets it load its own files. Only one server can use a Lowball folder at a time.
 
 ## 10. Events
 
 The server saves each event and sends it over the WebSocket. The screen is built only from events, so a reload or a recording shows the same thing. Number the events per job. A client that reconnects sends the last number it saw.
 
+The exact shapes are in `packages/core/events.ts`.
+
 ```ts
 type Event =
-  | { type: 'state'; state: JobState }
+  | { type: 'job'; job: string; repo: string; branch: string | null; testPrices: boolean; bidders: Name[] }
+  | { type: 'state'; state: JobState; why?: string }
+  | { type: 'note'; text: string }
   | { type: 'brief'; brief: Brief }
-  | { type: 'bid'; model: string; bid: Bid; low: number; mid: number; high: number; limit: number }
-  | { type: 'offer'; amount: number; locked: Kind[] }
-  | { type: 'counter'; choice: Choice | null; line: string }
-  | { type: 'deal'; model: string; items: Item[]; limit: number }
+  | { type: 'bid'; model: string; name: string; items: Item[]; low: number; mid: number; high: number; limit: number;
+      prices: Prices; startBytes: number; calibration: Calibration }   // enough to price it again in the browser
+  | { type: 'no_bid'; name: string; why: string }
+  | { type: 'quoted'; spent: number }                                  // scouting and bids so far
+  | { type: 'offer'; model: string; amount: number; locked: Kind[] }
+  | { type: 'counter'; choice: Choice | null; lowest: Choice | null; line: string }
+  | { type: 'deal'; model: string; name: string; items: Item[]; notIncluded: string[]; limit: number; quote: Quote }
+  | { type: 'install'; command: string; status: 'ask' | 'running' | 'done' | 'failed' | 'skipped'; output?: string }
   | { type: 'step'; n: number; text?: string; tool?: string; summary: string }
   | { type: 'tool_result'; n: number; ok: boolean; preview: string }
-  | { type: 'meter'; spent: number; reserved: number; limit: number }
-  | { type: 'paused'; reason: 'limit' | 'repeat' | 'busy' | 'restart' | 'user' }
-  | { type: 'checked'; before: TestRun; after: TestRun }
+  | { type: 'waiting'; seconds: number; attempt: number; why: string } // the provider is busy
+  | { type: 'wrap_up'; calls: number }
+  | { type: 'meter'; spent: number; reserved: number; limit: number }  // before and after every call
+  | { type: 'diff'; patch: string; files: FileChange[] }               // all changes so far
+  | { type: 'stopping'; now: boolean }
+  | { type: 'paused'; reason: 'limit' | 'repeat' | 'busy' | 'restart' | 'user'; why?: string }
+  | { type: 'checked'; before: TestRun; after?: TestRun }
   | { type: 'receipt'; receipt: Receipt };
 ```
 

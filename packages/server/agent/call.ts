@@ -20,7 +20,10 @@ export type CallOptions = {
   instructions: string;
   tools: ToolSet;
   meter: Meter;
+  /** Ends a call at once. Its cost is then unknown, so the full hold counts. */
   signal?: AbortSignal | undefined;
+  /** Starts nothing new, but lets a call that is under way finish, so its real cost is known. */
+  pause?: AbortSignal | undefined;
   /** The most output one call may ask for. The meter can lower it. */
   maxOutputTokens?: number;
   /** The first wait after a failed try. The next one is four times as long. */
@@ -48,7 +51,7 @@ export async function callModel(
   messages: ModelMessage[],
   prepare: () => { keepNext: boolean } = () => ({ keepNext: false }),
 ): Promise<CallResult> {
-  const { meter, signal, cacheMarkers = false, retryDelayMs = 1_000, maxOutputTokens = MAX_OUTPUT_TOKENS } = options;
+  const { meter, signal, pause, cacheMarkers = false, retryDelayMs = 1_000, maxOutputTokens = MAX_OUTPUT_TOKENS } = options;
   const marker = cacheMarkers ? { providerOptions: CACHE_MARKER } : {};
   for (let attempt = 1; ; attempt++) {
     const { keepNext } = prepare();
@@ -94,10 +97,18 @@ export async function callModel(
     if (!problem.again) return { kind: 'failed', why: problem.why };
     const wait = Math.max(problem.wait, retryDelayMs * 4 ** (attempt - 1));
     if (attempt >= MAX_TRIES || problem.wait > MAX_WAIT) return { kind: 'busy', why: problem.why };
-    options.onWait?.({ seconds: Math.ceil(wait / 1000), attempt, why: problem.why });
-    await sleep(wait, undefined, { signal }).catch(() => {});
-    if (signal?.aborted) return { kind: 'cancelled' };
+    if (!pause?.aborted) {
+      options.onWait?.({ seconds: Math.ceil(wait / 1000), attempt, why: problem.why });
+      await sleep(wait, undefined, { signal: anyOf(signal, pause) }).catch(() => {});
+    }
+    if (signal?.aborted || pause?.aborted) return { kind: 'cancelled' };
   }
+}
+
+/** One signal for two. undefined when there are none. */
+export function anyOf(...signals: Array<AbortSignal | undefined>): AbortSignal | undefined {
+  const real = signals.filter((signal) => signal !== undefined);
+  return real.length > 0 ? AbortSignal.any(real) : undefined;
 }
 
 type Problem = {

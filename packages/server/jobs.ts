@@ -3,11 +3,13 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import type { Micros } from '@lowball/core/money.ts';
 import type { ModelPrices, Quote } from '@lowball/core/pricing.ts';
+import type { ModelMessage } from 'ai';
+import { anyOf } from './agent/call.ts';
 import { runLoop, type LoopEnd, type LoopEvent, type LoopResult, type PauseReason } from './agent/loop.ts';
 import { buildInstructions, buildTask } from './agent/prompt.ts';
 import { runTool, toolsFor, type Item, type ToolContext } from './agent/tools.ts';
 import { saveRatio } from './calibration.ts';
-import { DealMeter, fixedBytes, type ReserveMiss } from './meter.ts';
+import { DealMeter, fixedBytes, type ReserveMiss, type SavedMeter } from './meter.ts';
 import type { OpenModel } from './models.ts';
 import { connectDocker, ensureImage, removeContainers, Sandbox, SandboxError, type CommandResult } from './sandbox.ts';
 import type { Brief } from './scout.ts';
@@ -17,6 +19,7 @@ import {
   loadWorkspace,
   removeWorkspace,
   type Change,
+  type RepoInfo,
   type Workspace,
 } from './workspace.ts';
 
@@ -45,15 +48,28 @@ export type JobEvent =
   | LoopEvent
   | { type: 'note'; text: string }
   | { type: 'baseline'; result: TestRun }
-  | { type: 'meter'; spent: Micros; limit: Micros };
+  | { type: 'meter'; spent: Micros; reserved: Micros; limit: Micros }
+  /** Everything that has changed so far. Only with `watchDiff`. */
+  | { type: 'diff'; patch: string; files: Change[] };
 
 export type TestRun = { passed: boolean; result: CommandResult } | null;
 
 export type Pause = { reason: PauseReason; why?: string; spent: Micros; limit: Micros };
-export type PauseChoice = { do: 'add'; amount: Micros } | { do: 'again' } | { do: 'stop' };
+/** `leave` ends `runDeal` without a result. The job can be carried on later, from its saved progress. */
+export type PauseChoice = { do: 'add'; amount: Micros } | { do: 'again' } | { do: 'stop' } | { do: 'leave' };
+
+/** All that is needed to carry on with a job in a new container, or after a restart. */
+export type Progress = {
+  messages: ModelMessage[];
+  steps: number;
+  before: TestRun;
+  tools: Record<string, number>;
+  meter: SavedMeter;
+  end: LoopEnd;
+};
 
 /** A job with its own copy of the repo, but no deal yet. */
-export type Prepared = { docker: Docker; image: string; ws: Workspace };
+export type Prepared = { docker: Docker; image: string; ws: Workspace; info?: RepoInfo };
 
 export type DealOptions = {
   testCommand: string | null;
@@ -62,7 +78,13 @@ export type DealOptions = {
   confirmInstall?: (command: string) => Promise<boolean>;
   open: OpenModel;
   home?: string | undefined;
+  /** Ends everything at once. */
   signal?: AbortSignal | undefined;
+  /** Stops commands at once, but lets a model call finish. Then the job is paused. */
+  pause?: AbortSignal | undefined;
+  resume?: { progress: Progress; choice: PauseChoice } | undefined;
+  onProgress?: (progress: Progress) => void;
+  watchDiff?: boolean;
   retryDelayMs?: number | undefined;
   onEvent?: (event: JobEvent) => void;
   /** Asked at every pause. Without it, a paused job stops and keeps the work so far. */
@@ -91,11 +113,19 @@ export async function prepareJob(repo: string, options: { home?: string | undefi
   const { home, note = () => {} } = options;
   const docker = await connectDocker();
   const image = await ensureImage(docker, () => note('Building the sandbox image. This happens once.'));
-  const { ws, dirty } = await createWorkspace(repo, home);
+  const { ws, info } = await createWorkspace(repo, home);
   note(`Job ${ws.id} works in its own copy, on branch ${ws.branch}`);
-  if (dirty) note('This repo has uncommitted changes. The job starts from the last commit, without them.');
+  if (info.dirty) note('This repo has uncommitted changes. The job starts from the last commit, without them.');
   if (ws.hidden.length > 0) note(`Hidden from the models: ${ws.hidden.join(', ')}`);
-  return { docker, image, ws };
+  return { docker, image, ws, info };
+}
+
+/** The same job again, after a pause or a restart. Anything an older container was doing is stopped. */
+export async function reopenJob(id: string, home?: string): Promise<Prepared> {
+  const ws = await loadWorkspace(id, home);
+  const docker = await connectDocker();
+  await removeContainers(docker, id);
+  return { docker, image: await ensureImage(docker), ws };
 }
 
 /** The first message for the agent: the job, the brief and the start of each likely file. */
@@ -122,17 +152,37 @@ function cutLines(text: string, maxBytes: number): string {
   return last ? `${lines}[Cut here. Use read_file with start ${Number(last) + 1} for the rest.]` : '';
 }
 
-/** Does the agreed work. The model may change files, but only our own code decides if the tests pass. */
-export async function runDeal({ docker, image, ws }: Prepared, deal: Deal, options: DealOptions): Promise<JobResult> {
-  const { testCommand, installCommand, signal, retryDelayMs, onEvent = () => {}, onPause = async () => ({ do: 'stop' }) } = options;
+/** The whole job in one go, as the command line does it. Every pause is answered on the spot. */
+export async function runDeal(
+  prepared: Prepared,
+  deal: Deal,
+  options: Omit<DealOptions, 'onPause'> & { onPause?: (pause: Pause) => Promise<Exclude<PauseChoice, { do: 'leave' }>> },
+): Promise<JobResult> {
+  const save = (limit: Micros) =>
+    fs.writeFile(path.join(prepared.ws.jobDir, 'deal.json'), `${JSON.stringify({ ...deal, limit, agreedLimit: deal.limit }, null, 2)}\n`);
+  await save(deal.limit);
+  const result = (await workOnDeal(prepared, deal, options))!; // Only `leave` gives null, and that cannot be chosen here.
+  if (result.limit !== deal.limit) await save(result.limit);
+  return result;
+}
+
+/**
+ * Does the agreed work. The model may change files, but only our own code decides if the tests pass.
+ * null means that the job was left at a pause. `resume` carries it on later, in a new container.
+ */
+export async function workOnDeal({ docker, image, ws }: Prepared, deal: Deal, options: DealOptions): Promise<JobResult | null> {
+  const { testCommand, installCommand, signal, pause, resume, retryDelayMs, onEvent = () => {}, onPause = async () => ({ do: 'stop' }) } = options;
   const note = (text: string) => onEvent({ type: 'note', text });
   const { items } = deal;
 
   let sandbox: Sandbox | null = null;
-  let agentStarted = false;
+  let agentStarted = resume !== undefined;
   try {
-    await saveDeal(ws, deal, deal.limit);
-    if (installCommand) await install(docker, image, ws, installCommand, options);
+    if (installCommand) {
+      if (!(await options.confirmInstall?.(installCommand))) throw new Error('Install was not approved, so the job did not start.');
+      const { exitCode, output } = await installPackages({ docker, image, ws }, installCommand, signal);
+      if (exitCode !== 0) throw new Error(`Install failed:\n${output}`);
+    }
     sandbox = await Sandbox.start(docker, image, ws);
     const box = sandbox;
     const test = async (): Promise<TestRun> => {
@@ -141,8 +191,8 @@ export async function runDeal({ docker, image, ws }: Prepared, deal: Deal, optio
       return { passed: result.exitCode === 0, result };
     };
 
-    const before = await test();
-    onEvent({ type: 'baseline', result: before });
+    const before = resume ? resume.progress.before : await test();
+    if (!resume) onEvent({ type: 'baseline', result: before });
 
     const instructions = buildInstructions({ items, notIncluded: deal.notIncluded, testCommand });
     const tools = toolsFor(items);
@@ -152,38 +202,58 @@ export async function runDeal({ docker, image, ws }: Prepared, deal: Deal, optio
       fixedBytes: await fixedBytes(instructions, tools),
       testPrices: options.open.free,
       ...(deal.replyTokens !== undefined && { replyTokens: deal.replyTokens }),
-    });
-    const used: Record<string, number> = {};
+    }, resume?.progress.meter);
+    // Also before each call goes out, so the hold is on the screen and saved while the model works.
+    meter.onChange = () => onEvent({ type: 'meter', spent: meter.spent, reserved: meter.reserved, limit: meter.limit });
+    const used: Record<string, number> = { ...resume?.progress.tools };
     const listen = (event: LoopEvent) => {
       if (event.type === 'step' && event.tool) used[event.tool] = (used[event.tool] ?? 0) + 1;
       onEvent(event);
-      if (event.type === 'usage') onEvent({ type: 'meter', spent: meter.spent, limit: meter.limit });
+    };
+    const save = (end: LoopEnd, { messages, steps }: Pick<LoopResult, 'messages' | 'steps'>) =>
+      options.onProgress?.({ messages, steps, before, tools: used, meter: meter.save(), end });
+    let shown = '';
+    const showDiff = async () => {
+      const diff = await diffWorkspace(ws);
+      if (diff.patch !== shown) onEvent({ type: 'diff', ...diff });
+      shown = diff.patch;
     };
 
     agentStarted = true;
-    let result: LoopResult | undefined;
-    while (true) {
-      result = await runLoop({
+    const work = (from?: LoopResult) =>
+      runLoop({
         ...options.open,
         instructions,
         task: deal.task,
         tools,
-        runTool: (name, input) => runTool({ ws, sandbox: box, items, signal }, name, input),
+        runTool: async (name, input) => {
+          const outcome = await runTool({ ws, sandbox: box, items, signal: anyOf(signal, pause) }, name, input);
+          // No agent process is alive here, so nothing changes while we look.
+          if (options.watchDiff && CHANGES_FILES.has(name)) await showDiff();
+          return outcome;
+        },
         meter,
         onEvent: listen,
+        // If the server dies during the next step, this is what the job carries on from.
+        onProgress: (progress) => save({ status: 'paused', reason: 'restart' }, progress),
         signal,
+        pause,
         ...(retryDelayMs !== undefined && { retryDelayMs }),
-        resume: result,
+        resume: from,
       });
+    let result: LoopResult = resume?.progress ?? (await work());
+    let answer = resume?.choice;
+    while (result.end.status === 'paused') {
       const { end, messages } = result;
-      if (end.status !== 'paused') break;
-      const choice = await onPause({ ...end, spent: meter.spent, limit: meter.limit });
+      if (!answer) save(end, result);
+      const choice = answer ?? (await onPause({ ...end, spent: meter.spent, limit: meter.limit }));
+      answer = undefined;
+      if (choice.do === 'leave') return null;
       if (choice.do === 'stop') break;
-      if (choice.do === 'add') {
-        meter.addMoney(choice.amount);
-        await saveDeal(ws, deal, meter.limit);
-        messages.push({ role: 'user', content: 'The user has added money. Carry on with the agreed items.' });
-      }
+      if (choice.do === 'add') meter.addMoney(choice.amount);
+      const carryOn = CARRY_ON[end.reason];
+      if (carryOn) messages.push({ role: 'user', content: carryOn });
+      result = await work(result);
     }
     const { end, steps } = result;
 
@@ -217,16 +287,21 @@ export async function runDeal({ docker, image, ws }: Prepared, deal: Deal, optio
   }
 }
 
-/** Saved before any work starts. SQLite takes over in milestone 3. */
-const saveDeal = (ws: Workspace, deal: Deal, limit: Micros) =>
-  fs.writeFile(path.join(ws.jobDir, 'deal.json'), `${JSON.stringify({ ...deal, limit, agreedLimit: deal.limit }, null, 2)}\n`);
+const CHANGES_FILES = new Set(['edit_file', 'write_file', 'run_command']);
 
-async function install(docker: Docker, image: string, ws: Workspace, command: string, options: DealOptions): Promise<void> {
-  if (!(await options.confirmInstall?.(command))) throw new Error('Install was not approved, so the job did not start.');
+/** What the agent hears when a paused job goes on. */
+const CARRY_ON: Partial<Record<PauseReason, string>> = {
+  limit: 'The user has added money. Carry on with the agreed items.',
+  repeat: 'The user wants you to go on. You were making the same call again and again, so try another way.',
+  user: 'The user paused the job and has now started it again. A command that was running then was stopped. Carry on with the agreed items.',
+  restart: 'The job was interrupted, and your last step may be half done. Check the files before you go on with the agreed items.',
+};
+
+/** The only step with a network, in a container of its own. Ask the user before calling this. */
+export async function installPackages({ docker, image, ws }: Prepared, command: string, signal?: AbortSignal): Promise<CommandResult> {
   const box = await Sandbox.start(docker, image, ws, true);
   try {
-    const result = await box.run(command, { timeoutMs: INSTALL_TIMEOUT, signal: options.signal });
-    if (result.exitCode !== 0) throw new Error(`Install failed:\n${result.output}`);
+    return await box.run(command, { timeoutMs: INSTALL_TIMEOUT, signal });
   } finally {
     await box.remove();
   }

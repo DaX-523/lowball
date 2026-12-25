@@ -35,6 +35,10 @@ export type Meter = {
 
 export type ReserveMiss = { reserved: Micros; cost: Micros };
 
+type Counted = { messages: number; inputTokens: number; outputTokens: number };
+/** Enough to carry on after a restart. */
+export type SavedMeter = { spent: Micros; reserved: Micros; limit: Micros; known: Counted | null; outputs: number[]; misses: ReserveMiss[] };
+
 /** Room kept free for the wrap-up message, in worst-case tokens. */
 export const WRAP_UP_TOKENS = 300;
 const WORST_STEP = (STEP_TOKENS * LIKELY_BYTES) / WORST_BYTES;
@@ -62,13 +66,15 @@ export class DealMeter implements Meter {
   limit: Micros;
   /** Calls that cost more than was held back. This should stay empty, and must never be hidden. */
   readonly misses: ReserveMiss[] = [];
+  /** Called after every change, so the amounts can be saved and shown before a call goes out. */
+  onChange: () => void = () => {};
 
   readonly #prices: ModelPrices;
   readonly #fixedBytes: number;
   readonly #replyTokens: number;
   readonly #testPrices: boolean;
   /** What the provider counted in the last call, and how many messages that covered. */
-  #known: { messages: number; inputTokens: number; outputTokens: number } | null = null;
+  #known: Counted | null = null;
   #asked: { messages: number; inputTokens: number } | null = null;
   readonly #outputs: number[] = [];
   readonly #sizes = new WeakMap<ModelMessage, number>();
@@ -77,17 +83,31 @@ export class DealMeter implements Meter {
    * `replyTokens` is how long a planned reply is. The meter does not cut replies shorter than that if it can help it.
    * `testPrices` is dev mode: the model is free, so the cost comes from the tokens and `prices`.
    */
-  constructor(deal: { limit: Micros; prices: ModelPrices; fixedBytes: number; replyTokens?: number; testPrices?: boolean }) {
+  constructor(deal: { limit: Micros; prices: ModelPrices; fixedBytes: number; replyTokens?: number; testPrices?: boolean }, saved?: SavedMeter) {
     this.limit = deal.limit;
     this.#prices = deal.prices;
     this.#fixedBytes = deal.fixedBytes;
     this.#testPrices = deal.testPrices ?? false;
     this.#replyTokens = Math.max(deal.replyTokens ?? 0, MIN_OUTPUT_TOKENS);
+    if (saved) {
+      this.limit = saved.limit;
+      // A hold that was never settled belongs to a call that a restart cut off. Nobody knows what it cost.
+      this.spent = saved.spent + saved.reserved;
+      this.#known = saved.known;
+      this.#outputs.push(...saved.outputs);
+      this.misses.push(...saved.misses);
+    }
+  }
+
+  save(): SavedMeter {
+    const { spent, reserved, limit, misses } = this;
+    return { spent, reserved, limit, known: this.#known, outputs: [...this.#outputs], misses: [...misses] };
   }
 
   addMoney(amount: Micros): void {
     if (!Number.isSafeInteger(amount) || amount <= 0) throw new RangeError('Add an amount above zero');
     this.limit += amount;
+    this.onChange();
   }
 
   reserve(messages: ModelMessage[], maxOutputTokens: number, keepNext: boolean): number | null {
@@ -100,10 +120,16 @@ export class DealMeter implements Meter {
     if (allowance < MIN_OUTPUT_TOKENS) return null;
     this.reserved = picosToMicros(input * rates.dearestInput + allowance * rates.output);
     this.#asked = { messages: messages.length, inputTokens: input };
+    this.onChange();
     return allowance;
   }
 
   settle(usage: CallUsage | 'refused' | null): void {
+    this.#settle(usage);
+    this.onChange();
+  }
+
+  #settle(usage: CallUsage | 'refused' | null): void {
     const reserved = this.reserved;
     this.reserved = 0;
     if (usage === 'refused') return;

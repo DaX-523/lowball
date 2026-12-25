@@ -130,4 +130,56 @@ Scouting and bidding have their own limit of 5 cents. It is split into parts tha
 - We count an error without output as free. OpenRouter's docs do not promise that, and the paid run had no refused calls. If it is wrong, the key's usage would be higher than our total.
 - `max_price` keeps calls to providers at the quoted price. If the cheapest one goes away, the job stops instead of paying more.
 - Bids are only as good as the bidder's guess. Calibration corrects that after five finished jobs, not before.
-- A deal is saved, but a job that was paused when the program ended cannot be resumed yet. That comes with SQLite in milestone 3.
+- The command line cannot go on with a job after the program has ended. The browser version can, since milestone 3.
+
+## Milestone 3: events and web screens
+
+### What was built
+
+| File | Job |
+|---|---|
+| `packages/core/events.ts` | The shape of every event, checked with Zod |
+| `packages/core/view.ts` | Turns a list of events into what the screen shows. Runs in the browser and in tests |
+| `packages/server/db.ts` | Jobs and events in SQLite |
+| `packages/server/runner.ts` | Moves a job from one state to the next, and says no to clicks that do not fit the state |
+| `packages/server/http.ts`, `main.ts` | The local server, its checks, and the link |
+| `packages/web/src/store.ts` | Receives events and reconnects |
+| `packages/web/src/*.tsx` | The screens |
+| `packages/server/test/serve-recorded.ts` | The real server with recorded model replies |
+| `packages/web/screenshots.ts` | Plays whole jobs in Chrome and saves the pictures in `docs/screenshots` |
+
+```
+npm start                    the real thing, with the key from .env
+LOWBALL_DEV=1 npm start      free models and test prices
+npm run recorded             recorded replies: no key, no cost
+npm run recorded -- --heavy  the same, with longer replies, so a deal reaches its limit
+```
+
+### From a click to the screen
+
+1. A click is a normal HTTP request, such as `POST /jobs/<id>/offer`. The answer only says if the click was allowed.
+2. The runner does the work and creates events. Each one is saved first and then sent over the WebSocket.
+3. The page adds the event to its view, and React draws the view. No screen draws from the answer to a click.
+4. After a reload the page asks for all events after number 0. After a lost connection it asks for those after the last number it saw. Both ways end in the same view.
+
+### Why it works this way
+
+**One source for the screen.** If the page also kept its own state, a reload could show something else. Here a reload, a second tab, a restart and a recording all run the same function over the same events. The browser test compares all words on the screen before and after a reload, at six moments of one job.
+
+**Save first, then send.** The other way round, a crash in between would leave something on the screen that no longer exists.
+
+**A restart never goes on by itself.** Going on costs money, so the user has to say so. What was held for a call that was cut off counts as spent, because nobody knows what it cost. The agent's messages are saved after each step, so it goes on from there.
+
+**Two ways to stop.** "Stop" waits for the reply that is already being paid for, so the meter stays exact. "Stop now" cuts it off and keeps the full hold.
+
+**The token is in the path.** Any web page can send requests to `127.0.0.1`. A cookie would be sent along with them, but a token in the path has to be known. The `Host` check stops a domain that points to `127.0.0.1`, and the `Origin` check stops other pages. A second server on the same folder is refused, because each would think that the other one's jobs were cut off.
+
+**Apply does not commit.** The changes land in the user's files, where they can look at them with their own tools and undo them. If one part does not fit, nothing is changed.
+
+### Known limits
+
+- The pictures and browser tests use recorded replies, and the token counts for the "Paused" pictures were raised to reach the limit. No live job has run in the browser yet.
+- A hold for a call with an unknown cost stays counted for good. We do not look up the real cost later.
+- All events of a job are sent again after a reload. A long job has a few hundred, so this is fast enough.
+- The rupee rate is typed in by the user, 93 to begin with. It is not loaded from anywhere.
+- The browser tests need Chrome and Docker.

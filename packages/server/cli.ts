@@ -350,7 +350,7 @@ async function work(setup: Setup, prepared: Prepared, deal: Deal, worker: Worker
   return 0;
 }
 
-async function askAfterPause(io: Io, { say }: Screen, pause: Pause): Promise<PauseChoice | 'undo'> {
+async function askAfterPause(io: Io, { say }: Screen, pause: Pause): Promise<Exclude<PauseChoice, { do: 'leave' }> | 'undo'> {
   say(`\nPaused. Spent $${dollars(pause.spent)} of $${dollars(pause.limit)}.`);
   if (pause.reason === 'limit') say('The next call could cross the limit, so nothing more was sent.');
   if (pause.reason === 'busy') say(pause.why ?? 'The provider is busy.');
@@ -387,8 +387,11 @@ function printEvent({ say, quote }: Screen, event: JobEvent): void {
       const { inputTokens, cachedTokens, outputTokens } = event.usage;
       return say(`     ${inputTokens} tokens in (${cachedTokens} cached), ${outputTokens} out`);
     }
+    case 'diff':
+      return;
     case 'meter':
-      return say(`     meter: $${dollars(event.spent)} of $${dollars(event.limit)}`);
+      // While a call is under way there is nothing new to say yet.
+      return event.reserved > 0 ? undefined : say(`     meter: $${dollars(event.spent)} of $${dollars(event.limit)}`);
     case 'wrap_up':
       return say(`     Told the agent to wrap up: money for about ${event.calls} more ${event.calls === 1 ? 'reply' : 'replies'}`);
     case 'compacted':

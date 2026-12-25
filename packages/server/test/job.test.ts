@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { MockLanguageModelV4 } from 'ai/test';
 import type { LanguageModelV4Content } from '@ai-sdk/provider';
 import { afterEach, describe, expect, it } from 'vitest';
-import { judge, prepareJob, runDeal, undoJob, type DealOptions, type Pause, type TestRun } from '../jobs.ts';
+import { judge, prepareJob, runDeal, undoJob, type Pause, type TestRun } from '../jobs.ts';
 import { pricesOf } from '../../core/test/helpers.ts';
 import { connectDocker } from '../sandbox.ts';
 import { call, finish, makeRepo, reply, sampleFiles, say, snapshot, tempDir } from './helpers.ts';
@@ -11,7 +11,7 @@ import { call, finish, makeRepo, reply, sampleFiles, say, snapshot, tempDir } fr
 const scripted = (steps: LanguageModelV4Content[][], cost = 0.001) =>
   new MockLanguageModelV4({ doGenerate: steps.map((content) => reply(content, 100, cost)) });
 
-type More = Partial<DealOptions> & { model?: MockLanguageModelV4; limit?: number };
+type More = Partial<Parameters<typeof runDeal>[2]> & { model?: MockLanguageModelV4; limit?: number };
 /** One job with a deal of one item, at Terra's prices. */
 async function start(repo: string, home: string, steps: LanguageModelV4Content[][], { model = scripted(steps), limit = 1_000_000, ...more }: More = {}) {
   const deal = {

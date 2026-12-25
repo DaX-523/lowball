@@ -11,8 +11,8 @@ it('undo leaves the repo byte for byte as it was, even after a messy job', async
   const home = tempDir();
   const before = snapshot(repo);
 
-  const { ws, dirty } = await createWorkspace(repo, home);
-  expect(dirty).toBe(true);
+  const { ws, info } = await createWorkspace(repo, home);
+  expect(info.dirty).toBe(true);
   expect(fs.readFileSync(path.join(ws.work, 'a.txt'), 'utf8')).toBe('one\n');
 
   fs.writeFileSync(path.join(ws.work, 'a.txt'), 'changed\n');
