@@ -83,6 +83,23 @@ Load prices from `https://openrouter.ai/api/v1/models`, cache them for 24 hours,
 - **Some models get dearer with long input.** The list has this under `overrides`. Haiku's price goes up five times at 100,000 tokens.
 - **OpenRouter can send a call to a different provider.** Set `provider.max_price` on every call to the prices the deal was based on.
 
+**Dev mode.** Turned on with `LOWBALL_DEV=1`. Free models do the work, and our code charges them at the prices of the models they stand in for. This is play money. Without it a free model would make every quote and limit $0, and there would be nothing to haggle over and nothing for the meter to stop.
+
+| Role | Free model that does the work | Charged at the price of |
+|---|---|---|
+| Scout | `nvidia/nemotron-3.5-lightning:free` | the scout |
+| Bidder, cheap | `nvidia/nemotron-3.5-lightning:free` | the cheap bidder |
+| Bidder, middle | `recursive/flint-v1.1:free` | the middle bidder |
+| Bidder, strong | `nvidia/nemotron-3.5-super-vl:free` | the strong bidder |
+
+- Keep this table in `models.json` too. Free models come and go, so check at the start that each one is still on the list, still free and can use tools.
+- Set `provider.max_price` to 0. If a call still comes back with a real cost, stop the job and say so.
+- `settle` works out the play cost from the tokens. It counts the text already sent in the last call as cached, as the quote does, because a free provider may not report caching. Everything else in the meter stays the same.
+- Show "Dev mode, play money" next to every price and on the receipt.
+- Never mix it with real results. Dev jobs do not change the calibration of the real models. Eval results from dev mode are marked `dev: true`, and the README table refuses them.
+- Free models have a limit on requests per minute and per day, and their providers are often too busy to answer. Wait longer between tries than for a paid model, at least as long as the `retry-after` header says. If it still fails, say so in plain words and pause the job, so the work so far is kept.
+- We do not know if free providers keep or train on prompts. Say this before the job starts, and use dev mode only on code that could be public.
+
 ## 4. Job flow
 
 ```
