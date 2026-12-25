@@ -232,7 +232,10 @@ it('records replies without the key, the prompt or account details', async () =>
 });
 
 it('leaves no container behind', async () => {
-  const left = await (await connectDocker()).listContainers({ all: true, filters: { label: ['lowball.job'] } });
-  // Other test files run at the same time, so only look for containers that are not running.
-  expect(left.filter((container) => container.State !== 'running' && container.State !== 'created').length).toBe(0);
+  const docker = await connectDocker();
+  // Other test files run at the same time, so only look for containers that are not running. Theirs
+  // can be on their way out right now, so look again for a moment. One that was left behind stays.
+  const stopped = async () => (await docker.listContainers({ all: true, filters: { label: ['lowball.job'] } }))
+    .filter((container) => container.State !== 'running' && container.State !== 'created').length;
+  await expect.poll(stopped, { timeout: 4_000, interval: 200 }).toBe(0);
 });

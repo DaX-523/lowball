@@ -156,7 +156,7 @@ export function markdown(results: Results, file: string): string {
     '',
     `The cost of a task is scouting, bids and work. Scouting and bids are ${showExact(Math.ceil(quotes / count))} of it on average. All three modes used the same bids, so that part was paid once.`,
     '',
-    `**What haggling dropped:** ${dropped.length > 0 ? dropped.join(', ') : 'nothing'}. On ${plural(haggling.nothing, 'task')} there was nothing to drop, so the result of the full deal counts there too.`,
+    `**What haggling dropped:** ${dropped.length > 0 ? dropped.join(', ') : 'nothing'}. ${haggling.nothing === 0 ? 'There was something to drop on every task.' : `On ${plural(haggling.nothing, 'task')} there was nothing to drop, so the result of the full deal counts there too.`}`,
     ...compare(haggling),
     '',
     '**Quote against real cost**',
@@ -173,13 +173,13 @@ export function markdown(results: Results, file: string): string {
 }
 
 /** Full against Haggled where they are different deals. */
-function compare({ tasks, full, haggled }: HaggleReport): string[] {
+function compare({ tasks, nothing, full, haggled }: HaggleReport): string[] {
   if (tasks === 0) return [];
   const both = (label: string, value: (side: Side) => string) => row(label, value(full), value(haggled));
   const each = (amount: Micros) => showExact(Math.ceil(amount / tasks));
   return [
     '',
-    `**Full against Haggled, only on the ${plural(tasks, 'task')} where something was dropped**`,
+    `**Full against Haggled, only on the ${plural(tasks, 'task')} where something was dropped**${nothing === 0 ? ' (this time, all of them)' : ''}`,
     '',
     row('', 'Full', 'Haggled'),
     row('---', '---', '---'),

@@ -44,6 +44,8 @@ The owner decided on 25 Dec 2026: "Half" becomes "Haggled", the middle bidder ge
 | A pause at the limit keeps the work so far, and the hidden tests decide | Nobody is there to add money. This is in the spec | Count it as failed |
 | Agent work that makes the hidden tests hang counts as failed | It is wrong work. A broken sandbox is not, so that stops the run | Leave the task out |
 | Results belong to one version of the code. After a change, all 20 run again, with a reason | Half old and half new results prove nothing | Go on with a mix |
+| A limit on requests that starts again within about a minute is waited for. A longer one pauses at once | The first pilot stopped because of this. OpenRouter lets a new account send 20 requests a minute to one model | Send fewer requests, which would slow down everybody without this limit |
+| The prices and the plan stay as they are, although the quotes turned out far too high | Changing them during the evals would make the results worthless. The owner decides afterwards | Tune them and run again |
 
 ### Changes to the tasks before the first run
 

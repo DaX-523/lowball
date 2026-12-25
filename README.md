@@ -18,9 +18,59 @@ There is no live demo yet.
 
 <!-- Made by npm run evals:readme. Do not edit by hand. -->
 
-There are no results yet. A full run needs credit on OpenRouter, and this table is only ever made from a results file of paid models.
+All 20 tasks were run again, because OpenRouter's short limit on requests was taken for the end of the free requests of the day, so the runner stopped instead of waiting. The start before, with 3 of 60 runs done, is in [run-1.json](evals/results/run-1.json).
+
+|  | Full | Haggled | Cheapest |
+| --- | --- | --- | --- |
+| Deal | GPT-6.1 Terra, the whole bid | GPT-6.1 Terra, its own lowest price | DeepSeek Flash, the whole bid |
+| **Tasks passed** | **20 of 20** | **20 of 20** | **19 of 20** |
+| Cost per task | $0.0235 | $0.0163 | $0.0086 |
+| Cost per passed task | $0.0235 | $0.0163 | $0.009 |
+| Times the limit was crossed | 0 | 0 | 0 |
+| Calls that cost more than was held for them | 0 | 0 | 0 |
+| Jobs that stopped at the limit | 0 | 0 | 0 |
+| Real cost against the estimate, middle job | 78% less | 76% less | 74% less |
+| Jobs that got the "money is short" message | 0 | 0 | 0 |
+| … and then skipped an agreed item | 0 of 0 | 0 of 0 | 0 of 0 |
+| Agreed items skipped after the message | 0 of 0 | 0 of 0 | 0 of 0 |
+| Agreed items skipped without the message | 0 of 51 | 0 of 20 | 0 of 63 |
+
+The cost of a task is scouting, bids and work. Scouting and bids are $0.0078 of it on average. All three modes used the same bids, so that part was paid once.
+
+**What haggling dropped:** 20 tests items, 11 docs items. There was something to drop on every task.
+
+**Full against Haggled, only on the 20 tasks where something was dropped** (this time, all of them)
+
+|  | Full | Haggled |
+| --- | --- | --- |
+| **Tasks passed** | **20 of 20** | **20 of 20** |
+| Cost per task | $0.0235 | $0.0163 |
+| … of that, the work | $0.0157 | $0.0086 |
+| Cost per passed task | $0.0235 | $0.0163 |
+| Limit per task | $0.114 | $0.0648 |
+
+**Quote against real cost**
+
+| Model | Deals | Estimates together | Real cost together | Middle deal | Inside the likely range |
+| --- | --- | --- | --- | --- | --- |
+| GPT-6.1 Terra | 40 | $1.91 | $0.4841 | 77% less | 1 of 40 |
+| DeepSeek Flash | 20 | $0.048 | $0.0159 | 74% less | 1 of 20 |
+
+**Tasks that failed in at least one mode:** 1 of 20.
+
+| Task | Full | Haggled | Cheapest |
+| --- | --- | --- | --- |
+| [py-lost-cent](evals/tasks/py-lost-cent/task.md) | passed | passed | **failed**: 1 of 8 hidden tests fail |
+
+Made from [run-2.json](evals/results/run-2.json), run on 2026-12-25 with the code of commit `41580f6`. The prices of every deal are in that file. Our meter counted $0.6546, and OpenRouter charged $0.6544.
 
 <!-- End of the results -->
+
+What these tables cannot show:
+
+- Each task ran once in each mode, and the tasks are small. When nearly all of them pass, the table says little about which mode does better work.
+- Hidden tests check the core of a job. They do not check the tests or docs that haggling dropped, so a haggled job can pass and still give you less.
+- If no job came near its limit, the pause and the "money is short" message were not tried here. Only our own tests cover them then.
 
 ## Run it
 
@@ -75,6 +125,7 @@ More about how it is built and why: [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md)
 
 - The limit holds as long as the input is not larger than our count of it, which allows for one token for every 2 bytes. A call that still costs more than was held for it is logged and counted in the results.
 - Each call holds back its worst case, so a job can pause a little before its limit.
+- The first estimates for a model are far too high, as the table of quotes above shows. After five finished jobs with a model, its likely range follows what they really cost. The limit stays well above that.
 - For a very small job, scouting and three bids can cost more than the work.
 - If a call breaks off and nobody knows what it cost, its full hold stays counted.
 - If the cheapest provider raises its price after a deal, the job pauses, because the deal was made at the old one.

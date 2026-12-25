@@ -192,7 +192,7 @@ npm run recorded -- --heavy  the same, with longer replies, so a deal reaches it
 
 ## Milestone 4: evals
 
-**Not finished: no eval has run with a paid model yet.** On 25 Dec 2026 OpenRouter refused paid calls, because the account had no credit. Everything here was tested with a stand-in for OpenRouter that charges for each call.
+The evals ran with paid models on 25 Dec 2026. The numbers are only in the README, because they are made from the results file. The first start stopped early because of a bug in our code. OpenRouter lets a new account send 20 requests a minute to one model, and we took that refusal for the end of the free requests of the day. After the fix everything ran again.
 
 ### What was built
 
@@ -229,6 +229,8 @@ npm run recorded -- --heavy  the same, with longer replies, so a deal reaches it
 ### Known limits
 
 - Each task runs once in each mode. A model can be lucky, so small differences between the modes mean little.
+- Nearly every task was passed, so the tasks are too easy to tell the modes apart.
+- The quotes were far too high. So no job came near its limit, and the wrap-up message never came. Whether its wording works with a real model is still open.
 - The tasks are small. They say nothing about large repos.
 - Hidden tests check if the code does what was asked, not if it is nice to read, and not if a dropped or a promised test was any good.
 - If a provider raises its price between the bids and the work, that job stays open and the results are not complete.

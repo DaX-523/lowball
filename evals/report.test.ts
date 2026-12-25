@@ -58,6 +58,10 @@ describe('the report', () => {
     const text = markdown(results(), 'run-1.json');
     expect(text).toContain('**Full against Haggled, only on the 1 task where something was dropped**\n\n|  | Full | Haggled |\n| --- | --- | --- |\n| **Tasks passed** | **1 of 1** | **0 of 1** |');
     expect(text).toContain('| Cost per passed task | $0.0102 | none passed |');
+    const everywhere = markdown(results({ tasks: ['one'] }), 'run-1.json');
+    expect(everywhere).toContain('There was something to drop on every task.');
+    expect(everywhere).toContain('where something was dropped** (this time, all of them)');
+    expect(text).not.toContain('all of them');
     const same = results({ tasks: ['two'] });
     expect(reportHaggling(same).tasks).toBe(0);
     expect(markdown(same, 'run-1.json')).not.toContain('Full against Haggled');
