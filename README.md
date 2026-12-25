@@ -18,43 +18,47 @@ There is no live demo yet.
 
 <!-- Made by npm run evals:readme. Do not edit by hand. -->
 
-All 20 tasks were run again, because OpenRouter's short limit on requests was taken for the end of the free requests of the day, so the runner stopped instead of waiting. The start before, with 3 of 60 runs done, is in [run-1.json](evals/results/run-1.json).
+All 20 tasks were run again, because OpenRouter's short limit on requests was taken for the end of the free requests of the day, so the runner stopped instead of waiting. The results before are in [run-1.json](evals/results/run-1.json).
 
 |  | Full | Haggled | Cheapest |
 | --- | --- | --- | --- |
 | Deal | GPT-6.1 Terra, the whole bid | GPT-6.1 Terra, its own lowest price | DeepSeek Flash, the whole bid |
 | **Tasks passed** | **20 of 20** | **20 of 20** | **19 of 20** |
 | Cost per task | $0.0235 | $0.0163 | $0.0086 |
+| … scouting and bids | $0.0078 | $0.0078 | $0.0078 |
+| … the work | $0.0157 | $0.0086 | $0.0008 |
 | Cost per passed task | $0.0235 | $0.0163 | $0.009 |
 | Times the limit was crossed | 0 | 0 | 0 |
 | Calls that cost more than was held for them | 0 | 0 | 0 |
-| Jobs that stopped at the limit | 0 | 0 | 0 |
-| Real cost against the estimate, middle job | 78% less | 76% less | 74% less |
-| Jobs that got the "money is short" message | 0 | 0 | 0 |
+| Jobs that paused | 0 of 20 | 0 of 20 | 0 of 20 |
+| … because of the limit | 0 | 0 | 0 |
+| Jobs that got the "money is short" message | 0 of 20 | 0 of 20 | 0 of 20 |
 | … and then skipped an agreed item | 0 of 0 | 0 of 0 | 0 of 0 |
 | Agreed items skipped after the message | 0 of 0 | 0 of 0 | 0 of 0 |
 | Agreed items skipped without the message | 0 of 51 | 0 of 20 | 0 of 63 |
 
-The cost of a task is scouting, bids and work. Scouting and bids are $0.0078 of it on average. All three modes used the same bids, so that part was paid once.
+All three modes used the same scouting and bids, so that part was paid once. **Haggled is cheaper partly because it does less:** it dropped 20 tests items and 11 docs items on 20 tasks. The hidden tests do not check those.
 
-**What haggling dropped:** 20 tests items, 11 docs items. There was something to drop on every task.
-
-**Full against Haggled, only on the 20 tasks where something was dropped** (this time, all of them)
+**Full against Haggled, only on the 20 tasks where something was dropped** (this time, all of them). Haggled does less work here, so a lower cost is not the same job for less money.
 
 |  | Full | Haggled |
 | --- | --- | --- |
 | **Tasks passed** | **20 of 20** | **20 of 20** |
+| Agreed items | 51 | 20 |
 | Cost per task | $0.0235 | $0.0163 |
 | … of that, the work | $0.0157 | $0.0086 |
+| Work per agreed item | $0.0062 | $0.0086 |
 | Cost per passed task | $0.0235 | $0.0163 |
 | Limit per task | $0.114 | $0.0648 |
 
 **Quote against real cost**
 
-| Model | Deals | Estimates together | Real cost together | Middle deal | Inside the likely range |
-| --- | --- | --- | --- | --- | --- |
-| GPT-6.1 Terra | 40 | $1.91 | $0.4841 | 77% less | 1 of 40 |
-| DeepSeek Flash | 20 | $0.048 | $0.0159 | 74% less | 1 of 20 |
+| Model | Deals | Estimates together | Real cost together | Middle deal | Inside the likely range | Used of the limit, middle deal |
+| --- | --- | --- | --- | --- | --- | --- |
+| GPT-6.1 Terra | 40 | $1.91 | $0.4841 | 77% less | 1 of 40 | 12% |
+| DeepSeek Flash | 20 | $0.048 | $0.0159 | 74% less | 1 of 20 | 16% |
+
+Together, 2 of 60 jobs (3%) cost what the likely range said. The aim was 60%.
 
 **Tasks that failed in at least one mode:** 1 of 20.
 
@@ -62,7 +66,7 @@ The cost of a task is scouting, bids and work. Scouting and bids are $0.0078 of 
 | --- | --- | --- | --- |
 | [py-lost-cent](evals/tasks/py-lost-cent/task.md) | passed | passed | **failed**: 1 of 8 hidden tests fail |
 
-Made from [run-2.json](evals/results/run-2.json), run on 2026-12-25 with the code of commit `41580f6`. The prices of every deal are in that file. Our meter counted $0.6546, and OpenRouter charged $0.6544.
+Made from [run-2.json](evals/results/run-2.json), run on 2026-12-25 with the code of commit `41580f6`. Every deal, with its prices, is in that file. Our meter counted $0.6546, and OpenRouter charged $0.6544.
 
 <!-- End of the results -->
 

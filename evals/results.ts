@@ -7,6 +7,8 @@ import type { Micros } from '../packages/core/money.ts';
 import type { Kind, ModelPrices, Quote } from '../packages/core/pricing.ts';
 import type { CallRecord } from '../packages/server/meter.ts';
 import type { Brief } from '../packages/server/scout.ts';
+import type { Half } from './split.ts';
+import type { Task } from './tasks.ts';
 
 export const RESULTS_DIR = path.join(import.meta.dirname, 'results');
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -52,6 +54,8 @@ export type EvalRun = {
   steps: number;
   /** null: the agent called finish. Otherwise why it ended early. */
   endedEarly: string | null;
+  /** Why it was paused at the end. In the evals nobody adds money, so a pause ends the job. Not there: it was not paused. */
+  paused?: string;
   wrapUp: boolean;
   misses: number;
   /** The repo's own tests: null when they could not run. */
@@ -83,6 +87,8 @@ export type Results = {
   commit: string;
   /** The tasks this run is about. The README needs all of them. */
   tasks: string[];
+  /** What each task was at that time. Results before run-3 do not have it: they are all easy ones. */
+  about?: Record<string, { level: Task['level']; half: Half }>;
   /** Why the results before this one do not count any more. */
   replaces: { file: string; done: number; why: string } | null;
   quotes: Record<string, TaskQuote>;

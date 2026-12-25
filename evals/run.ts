@@ -146,6 +146,7 @@ async function openResults({ sort, only, again, home, resultsDir, connection, sa
   if (!dev && !code.clean) throw new Error('Commit the code and the tasks first. Otherwise nobody can tell what the results belong to.');
   const last = saved.at(-1);
   const ids = tasks.map((task) => task.id);
+  const halves = splitTasks(await loadTasks());
   const same = last && last.data.code === code.code && last.data.tasks.join() === ids.join();
   if (last && same && !again) {
     say(`Carrying on with ${path.basename(last.file)}: ${Object.keys(last.data.runs).length} of ${ids.length * modes.length} runs are done.`);
@@ -157,6 +158,7 @@ async function openResults({ sort, only, again, home, resultsDir, connection, sa
   // A start that was refused before anything was paid leaves nothing to keep.
   const fresh = new ResultsFile(last && isUnused(last.data) ? last.file : nextFile(resultsDir, sort), {
     dev, modes, startedAt: new Date().toISOString(), finishedAt: null, code: code.code, commit: code.commit, tasks: ids,
+    about: Object.fromEntries(tasks.map(({ id, level }) => [id, { level, half: halves[id]! }])),
     replaces: last && again && !isUnused(last.data) ? { file: path.basename(last.file), done: Object.keys(last.data.runs).length, why: again } : null,
     quotes: {}, runs: {}, open: {}, lost: 0, usage: { before: await keyUsage(connection), after: null },
   });
@@ -435,7 +437,7 @@ async function judge(task: Task, { docker, image, ws }: Prepared, choice: Choice
     model: choice.model, name: choice.name,
     items: choice.items.map(({ title, kind }, index) => ({ title, kind, status: receipt.items[index]!.status })),
     dropped: choice.removed.map(({ title, kind }) => ({ title, kind })),
-    quote: choice.quote, prices: deal.prices, spent: result.spent, steps: result.steps, endedEarly: receipt.endedEarly, wrapUp, misses: result.misses.length,
+    quote: choice.quote, prices: deal.prices, spent: result.spent, steps: result.steps, endedEarly: receipt.endedEarly, ...(result.end.status === 'paused' && { paused: result.end.reason }), wrapUp, misses: result.misses.length,
     own: { before: result.before?.passed ?? null, after: result.after?.passed ?? null },
     hidden, passed: hidden.total > 0 && hidden.failed.length === 0,
     tools: result.tools, calls: result.calls, seconds: 0, patch: result.patch,
