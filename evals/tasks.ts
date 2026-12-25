@@ -5,10 +5,18 @@ import { z } from 'zod';
 import type { Sandbox } from '../packages/server/sandbox.ts';
 
 const TASKS_DIR = path.join(import.meta.dirname, 'tasks');
+/** Larger repos that several tasks share. A task has only the files that differ. */
+const BASES_DIR = path.join(import.meta.dirname, 'bases');
 const HIDDEN_DIR = 'lowball_hidden';
 
 /** How many tasks of each kind there must be, half of them in each language. */
-export const PLAN = { bug: 8, feature: 6, refactor: 3, trap: 3 } as const;
+export const PLAN = {
+  easy: { bug: 8, feature: 6, refactor: 3, trap: 3 },
+  hard: { bug: 4, feature: 4, refactor: 2, trap: 0 },
+} as const;
+export type Level = keyof typeof PLAN;
+/** What makes a task hard: a repo of this many lines, and a fix in this many files. */
+export const HARD = { lines: 2_000, files: [3, 6], needTests: 3 } as const;
 
 const Head = z.strictObject({
   title: z.string().min(1),
@@ -16,10 +24,15 @@ const Head = z.strictObject({
   language: z.enum(['typescript', 'python']),
   /** The repo's own test command. The agent gets it too. */
   test: z.string().min(1),
+  /** A larger repo that this task starts from. Only hard tasks have one. */
+  base: z.string().regex(/^[a-z]+$/).optional(),
+  /** The tempting answer looks right, and only running the repo's own tests shows that it is not. */
+  needsTests: z.literal('yes').transform(() => true as const).optional(),
 });
 
 export type Task = z.infer<typeof Head> & {
   id: string;
+  level: Level;
   dir: string;
   /** What the user would type. */
   job: string;
@@ -38,7 +51,7 @@ export async function loadTasks(only: string[] = []): Promise<Task[]> {
     const dir = path.join(TASKS_DIR, id);
     const { head, body } = readHead(await fs.readFile(path.join(dir, 'task.md'), 'utf8'), id);
     const hasWrong = await fs.stat(path.join(dir, 'wrong')).then(() => true, () => false);
-    return { ...head, id, dir, job: `${head.title}\n\n${body}`, hasWrong };
+    return { ...head, id, level: head.base ? 'hard' : 'easy', dir, job: `${head.title}\n\n${body}`, hasWrong };
   }));
 }
 
@@ -54,7 +67,10 @@ export function readHead(text: string, id: string): { head: z.infer<typeof Head>
 
 /** Makes a git repo from the task, with the files of `overlay` on top. The agent only ever sees `repo/`. */
 export async function makeTaskRepo(task: Task, target: string, overlay?: 'fix' | 'wrong'): Promise<void> {
-  await fs.cp(path.join(task.dir, 'repo'), target, { recursive: true });
+  if (task.base) await fs.cp(path.join(BASES_DIR, task.base), target, { recursive: true });
+  const own = path.join(task.dir, 'repo');
+  // A feature or a refactor can start from the base as it is.
+  if (!task.base || await fs.stat(own).then(() => true, () => false)) await fs.cp(own, target, { recursive: true });
   if (overlay) await fs.cp(path.join(task.dir, overlay), target, { recursive: true });
   const git = (...args: string[]) =>
     execFileSync('git', ['-c', 'user.name=Evals', '-c', 'user.email=evals@example.com', ...args], { cwd: target });

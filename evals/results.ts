@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import type { PricedBid } from '../packages/core/haggle.ts';
 import type { Micros } from '../packages/core/money.ts';
 import type { Kind, ModelPrices, Quote } from '../packages/core/pricing.ts';
+import type { CallRecord } from '../packages/server/meter.ts';
 import type { Brief } from '../packages/server/scout.ts';
 
 export const RESULTS_DIR = path.join(import.meta.dirname, 'results');
@@ -12,6 +13,12 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 
 export const MODES = ['full', 'haggled', 'cheapest'] as const;
 export type Mode = (typeof MODES)[number];
+
+/**
+ * run: all tasks in all modes, for the README. dev: free models at test prices.
+ * measure: only the half of the tasks that the price formula is fitted on.
+ */
+export type Sort = 'run' | 'dev' | 'measure';
 
 /** Scouting and bids for one task. All three modes use the same ones. */
 export type TaskQuote = {
@@ -25,6 +32,10 @@ export type TaskQuote = {
   bids: PricedBid[];
   /** Bidders that gave no bid that we can use. */
   noBid: Array<{ model: string; name: string; why: string }>;
+  /** Every call of the scout and of each bidder, by model. Results before run-3 do not have it. */
+  calls?: Record<string, CallRecord[]>;
+  /** The likely files that the scout named: how big they are, and how much of each is in the first message. */
+  files?: Array<{ path: string; bytes: number; shown: number }>;
   spent: Micros;
 };
 
@@ -48,6 +59,8 @@ export type EvalRun = {
   hidden: { passed: number; total: number; failed: string[]; error?: string };
   passed: boolean;
   tools: Record<string, number>;
+  /** Every call of the agent. Results before run-3 do not have it. */
+  calls?: CallRecord[];
   seconds: number;
   patch: string;
   /** Haggling had nothing to drop, so this is the result of the full deal. It was not paid for twice. */
@@ -61,12 +74,14 @@ export type OpenRun = { job: string; spent: Micros; reserved: Micros };
 export type Results = {
   /** Free models at test prices. Never used for the README. */
   dev: boolean;
+  /** Which modes these results are about. All three if it is not there. */
+  modes?: Mode[];
   startedAt: string;
   finishedAt: string | null;
   /** The code, prompts and tasks that these results belong to. */
   code: string;
   commit: string;
-  /** The tasks this run is about. The README needs all 20. */
+  /** The tasks this run is about. The README needs all of them. */
   tasks: string[];
   /** Why the results before this one do not count any more. */
   replaces: { file: string; done: number; why: string } | null;
@@ -92,8 +107,9 @@ export function paidFor(results: Results): Micros {
     + sum(Object.values(results.open).map((run) => run.spent + run.reserved));
 }
 
+export const modesOf = (results: Results): readonly Mode[] => results.modes ?? MODES;
 export const isComplete = (results: Results) =>
-  results.tasks.every((task) => MODES.every((mode) => results.runs[runKey(task, mode)] !== undefined));
+  results.tasks.every((task) => modesOf(results).every((mode) => results.runs[runKey(task, mode)] !== undefined));
 
 /** One file per run of the evals. Every change is saved at once, so a crash loses nothing that was paid for. */
 export class ResultsFile {
@@ -113,21 +129,25 @@ export class ResultsFile {
   }
 }
 
-const NAME = /^(run|dev)-(\d+)\.json$/;
+const NAME = /^(run|dev|measure)-(\d+)\.json$/;
 
 /** All results of one sort, oldest first. */
-export function loadResults(dir: string, dev: boolean): ResultsFile[] {
+export function loadResults(dir: string, sort: Sort): ResultsFile[] {
   if (!fs.existsSync(dir)) return [];
   return fs.readdirSync(dir)
-    .flatMap((name) => { const match = NAME.exec(name); return match && (match[1] === 'dev') === dev ? [{ name, number: Number(match[2]) }] : []; })
+    .flatMap((name) => { const match = NAME.exec(name); return match?.[1] === sort ? [{ name, number: Number(match[2]) }] : []; })
     .sort((a, b) => a.number - b.number)
     .map(({ name }) => new ResultsFile(path.join(dir, name), JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')) as Results));
 }
 
-export const nextFile = (dir: string, dev: boolean) => path.join(dir, `${dev ? 'dev' : 'run'}-${loadResults(dir, dev).length + 1}.json`);
+export const nextFile = (dir: string, sort: Sort) => path.join(dir, `${sort}-${loadResults(dir, sort).length + 1}.json`);
+
+/** What all results of paid models have cost, no matter what they were for. The money limit is for all of them together. */
+export const paidBefore = (dir: string): Micros =>
+  [...loadResults(dir, 'run'), ...loadResults(dir, 'measure')].reduce((sum, { data }) => sum + paidFor(data), 0);
 
 /** Everything that can change a result. Tests cannot. */
-const COUNTS = ['packages/core', 'packages/server', 'evals/tasks', 'evals/tasks.ts', 'evals/run.ts', 'models.json', ':!*/test/*'];
+const COUNTS = ['packages/core', 'packages/server', 'evals/tasks', 'evals/bases', 'evals/tasks.ts', 'evals/split.ts', 'evals/run.ts', 'models.json', ':!*/test/*'];
 
 /** A fingerprint of the code and the tasks, and if all of it is committed. */
 export function codeNow(): { code: string; commit: string; clean: boolean } {

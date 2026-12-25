@@ -78,7 +78,9 @@ export async function callModel(
       const usage: CallUsage = {
         inputTokens: reply.usage.inputTokens ?? 0,
         cachedTokens: reply.usage.inputTokenDetails.cacheReadTokens ?? 0,
+        cacheWriteTokens: reply.usage.inputTokenDetails.cacheWriteTokens ?? 0,
         outputTokens: reply.usage.outputTokens ?? 0,
+        thinkingTokens: reply.usage.outputTokenDetails.reasoningTokens ?? 0,
         cost: metadata?.usage?.cost,
       };
       meter.settle(usage);

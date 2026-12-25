@@ -16,7 +16,7 @@ const CUT_OFF_PAUSE = 3;
 export type LoopEvent =
   | { type: 'step'; n: number; text?: string; tool?: string; summary: string }
   | { type: 'tool_result'; n: number; ok: boolean; preview: string }
-  | { type: 'usage'; n: number; usage: CallUsage }
+  | { type: 'usage'; n: number; usage: CallUsage; bytes: number }
   | { type: 'compacted'; saved: number }
   | { type: 'wrap_up'; calls: number }
   /** A call failed, and there will be another try after this many seconds. */
@@ -103,13 +103,14 @@ export async function runLoop<R = FinishReport>(options: LoopOptions<R>): Promis
     }
 
     const call = await callModel(callOptions, messages, prepare);
+    const bytes = options.meter.size?.(messages) ?? 0;
     if (call.kind === 'cancelled') return stop(stopped());
     if (call.kind === 'limit') return stop({ status: 'paused', reason: 'limit', short: options.meter.shortBy?.(messages) ?? 0 });
     if (call.kind === 'busy') return stop({ status: 'paused', reason: 'busy', why: call.why, ...(call.stuck && { stuck: true }) });
     if (call.kind === 'failed') return stop({ status: 'failed', error: call.why });
     const { reply, usage } = call;
     const n = ++steps;
-    onEvent({ type: 'usage', n, usage });
+    onEvent({ type: 'usage', n, usage, bytes });
 
     // A reply that ran out of room can hold half a file, or a command without its end. So nothing
     // in it is run, not even a call that looks whole. It is also left out of the history, because

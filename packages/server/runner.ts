@@ -286,7 +286,7 @@ export class Runner {
           throw new Error(`Scouting did not work. ${end.status === 'failed' ? end.error : 'The scout did not send a brief that we can use.'}`);
         }
         brief = end.report satisfies Brief;
-        task = await firstMessage(job, brief, { ws, sandbox, items: [], signal });
+        task = (await firstMessage(job, brief, { ws, sandbox, items: [], signal })).text;
       } finally {
         await sandbox.remove();
       }

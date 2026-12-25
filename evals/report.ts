@@ -195,7 +195,7 @@ export const NOTHING_YET = 'There are no results yet. A full run needs credit on
 
 /** The newest complete results of paid models, or a sentence that says there are none. */
 export function readmeBlock(resultsDir: string): string {
-  const latest = loadResults(resultsDir, false).findLast(({ data }) => isComplete(data));
+  const latest = loadResults(resultsDir, 'run').findLast(({ data }) => isComplete(data));
   return latest ? markdown(latest.data, path.basename(latest.file)) : NOTHING_YET;
 }
 

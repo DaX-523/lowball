@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { findGaps, findProblems, type Run, type Runs } from './check.ts';
+import { splitTasks } from './split.ts';
 import { loadTasks, readHead, readReport } from './tasks.ts';
 
 const run = (own: Run['own'], ...results: Array<[string, boolean]>): Run => ({ own, hidden: new Map(results) });
@@ -8,6 +9,10 @@ const good = (): Runs => ({
   fix: run('pass', ['a', true], ['b', true], ['c', true]),
 });
 const wrong = run('pass', ['a', false], ['b', true], ['c', true]);
+const easy = { level: 'easy' } as const;
+const hard = { level: 'hard', kind: 'bug' } as const;
+const small = { lines: 60, fixFiles: 1 };
+const large = { lines: 2_000, fixFiles: 3 };
 
 describe('a task is refused', () => {
   it.each<[string, Partial<Runs>]>([
@@ -18,13 +23,26 @@ describe('a task is refused', () => {
     ['the hidden tests do not all run before the fix', { before: run('pass', ['lowball_hidden/x.test.ts', false]) }],
     ['the hidden tests accept the wrong answer', { wrong: good().fix }],
   ])('when %s', (problem, change) => {
-    expect(findProblems({ kind: 'bug' }, { ...good(), ...change })).toEqual([problem]);
+    expect(findProblems({ ...easy, kind: 'bug' }, { ...good(), ...change }, small)).toEqual([problem]);
   });
 
   it('when a trap or a refactor has no example of a wrong answer', () => {
-    expect(findProblems({ kind: 'bug' }, good())).toEqual([]);
-    expect(findProblems({ kind: 'trap' }, good())).toEqual(['a trap needs an example of a wrong answer']);
-    expect(findProblems({ kind: 'refactor' }, { ...good(), wrong })).toEqual([]);
+    expect(findProblems({ ...easy, kind: 'bug' }, good(), small)).toEqual([]);
+    expect(findProblems({ ...easy, kind: 'trap' }, good(), small)).toEqual(['a trap needs an example of a wrong answer']);
+    expect(findProblems({ ...easy, kind: 'refactor' }, { ...good(), wrong }, small)).toEqual([]);
+  });
+
+  it('when it should be hard and is not', () => {
+    expect(findProblems(hard, good(), large)).toEqual([]);
+    expect(findProblems(hard, good(), { ...large, lines: 1_999 }).length).toBe(1);
+    for (const fixFiles of [2, 7]) expect(findProblems(hard, good(), { ...large, fixFiles }).length).toBe(1);
+  });
+
+  it('when it should need the own tests, and they accept the wrong answer', () => {
+    const task = { ...hard, needsTests: true } as const;
+    expect(findProblems(task, { ...good(), wrong: { ...wrong, own: 'fail' } }, large)).toEqual([]);
+    expect(findProblems(task, { ...good(), wrong }, large).length).toBe(1);
+    expect(findProblems(task, good(), large).length).toBeGreaterThan(0);
   });
 });
 
@@ -47,10 +65,21 @@ it('refuses a task.md with a mistake in its head', () => {
   expect(() => readHead('Do it.', 'x')).toThrow('no head');
 });
 
-it('has the 20 tasks from the spec', async () => {
+it('has the 30 tasks from the spec', async () => {
   const tasks = await loadTasks();
-  expect(tasks.length).toBe(20);
+  expect(tasks.length).toBe(30);
   expect(findGaps(tasks)).toEqual([]);
   expect(findGaps(tasks.slice(1)).length).toBeGreaterThan(0);
   await expect(loadTasks(['nope'])).rejects.toThrow('no task called nope');
+});
+
+it('splits the tasks into two halves that have no hard repo in common', async () => {
+  const tasks = await loadTasks();
+  const halves = splitTasks(tasks);
+  const count = (half: string, level: string) => tasks.filter((task) => halves[task.id] === half && task.level === level).length;
+  expect([count('fit', 'easy'), count('check', 'easy'), count('fit', 'hard'), count('check', 'hard')]).toEqual([10, 10, 5, 5]);
+  const bases = (half: string) => new Set(tasks.flatMap(({ id, base }) => (base && halves[id] === half ? [base] : [])));
+  expect([...bases('fit')].filter((base) => bases('check').has(base))).toEqual([]);
+  // The order in which the tasks are listed does not matter.
+  expect(splitTasks(tasks.toReversed())).toEqual(halves);
 });

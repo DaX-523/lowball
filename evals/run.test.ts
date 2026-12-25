@@ -8,7 +8,7 @@ import models from '../models.json' with { type: 'json' };
 import { tempDir } from '../packages/server/test/helpers.ts';
 import { answer, modelList } from '../packages/server/test/replay.ts';
 import { chooseDeal, PILOT, runEvals, type EvalOptions } from './run.ts';
-import { Budget, isDeal, loadResults, paidFor, type EvalRun, type Results } from './results.ts';
+import { Budget, isDeal, loadResults, paidBefore, paidFor, type EvalRun, type Results } from './results.ts';
 
 const [cheap, middle] = models.bidders.map((bidder) => bidder.model) as [string, string, string];
 const TASKS = path.join(import.meta.dirname, 'tasks');
@@ -64,10 +64,10 @@ function setup(fetch: typeof globalThis.fetch, more: Partial<EvalOptions> = {}) 
   const said: string[] = [];
   const readme = path.join(tempDir(), 'README.md');
   const options: EvalOptions = {
-    dev: false, only: [BUG], pilotOnly: false, again: null, limit: 5_000_000, connection: { apiKey: 'sk-or-secret', fetch }, home, resultsDir, readme,
+    sort: 'run', only: [BUG], pilotOnly: false, again: null, limit: 5_000_000, connection: { apiKey: 'sk-or-secret', fetch }, home, resultsDir, readme,
     signal: new AbortController().signal, say: (text) => said.push(text), code: { code: 'one', commit: 'abc1234', clean: true }, waitMs: 0, retryDelayMs: 0, ...more,
   };
-  const results = () => loadResults(resultsDir, options.dev).at(-1)!.data;
+  const results = () => loadResults(resultsDir, options.sort).at(-1)!.data;
   const left = () => ['jobs', 'repos', 'open'].flatMap((folder) => (fs.existsSync(path.join(home, folder)) ? fs.readdirSync(path.join(home, folder)) : []));
   return { options, said, results, left, run: (change: Partial<EvalOptions> = {}) => runEvals({ ...options, ...change }) };
 }
@@ -97,6 +97,14 @@ describe.concurrent('the evals', () => {
     expect(full.patch).toContain('src/cache.ts');
     expect(full.patch).not.toContain('lowball_hidden');
     expect(full).toMatchObject({ steps: 2, endedEarly: null, wrapUp: false, misses: 0, own: { after: true }, items: [{ kind: 'core', status: 'done' }, { kind: 'tests', status: 'done' }] });
+
+    // Every call is saved with its size and its cost, so nobody has to guess later which part of a quote was wrong.
+    expect(full.calls!.length).toBe(full.steps);
+    for (const { bytes, input, output, cost } of full.calls!) expect([bytes > 1_000, input > 0, output > 0, cost]).toEqual([true, true, true, COST]);
+    expect(full.calls![1]!.bytes).toBeGreaterThan(full.calls![0]!.bytes);
+    expect(Object.values(all.quotes[BUG]!.calls!).map((calls) => calls.length)).toEqual([1, 1, 1, 1]);
+    // The first prompt of the full deal is as big as the bid said.
+    expect(Math.abs(full.calls![0]!.bytes / all.quotes[BUG]!.bids.find(({ model }) => model === middle)!.startBytes - 1)).toBeLessThan(0.05);
 
     // What we counted is what was charged, and what OpenRouter says.
     expect(paidFor(all)).toBe(world.charged());
@@ -153,7 +161,7 @@ describe.concurrent('the evals', () => {
     credit = true;
     expect(await run({ code: { code: 'two', commit: 'def5678', clean: true } })).toBe(true);
     expect(results()).toMatchObject({ commit: 'def5678', replaces: null });
-    expect(loadResults(options.resultsDir, false).length).toBe(1);
+    expect(loadResults(options.resultsDir, 'run').length).toBe(1);
   });
 
   it('count the full hold of a call that a crash cut off, and carry on from the last step', async () => {
@@ -172,7 +180,7 @@ describe.concurrent('the evals', () => {
     expect(held!.reserved).toBeGreaterThan(0);
 
     expect(await run()).toBe(true);
-    const all = loadResults(resultsDir, false)[0]!.data;
+    const all = loadResults(resultsDir, 'run')[0]!.data;
     expect(paidFor(all)).toBe(world.charged() + held!.reserved);
     expect(all.runs[`${BUG} full`]).toMatchObject({ passed: true, spent: 2 * COST * 1_000_000 + held!.reserved });
   });
@@ -233,13 +241,26 @@ describe.concurrent('the evals', () => {
 
   it('do the pilot first, and stop there if everything would cost too much', async () => {
     const world = provider({ kinds: ['core'] });
-    const { run, results, said } = setup(world.fetch, { only: null, limit: 105_000 });
+    const { run, results, said } = setup(world.fetch, { only: null, limit: 158_000 });
     expect(await run()).toBe(false);
     expect(Object.keys(results().quotes).sort()).toEqual([...PILOT].sort());
     expect(Object.keys(results().runs).length).toBe(9);
     // One task costs 0.0031 for scouting and bids, 0.002 for the full deal and 0.0002 for the cheapest.
-    expect(said.find((line) => line.includes('pilot'))).toContain('All 20 would cost about $0.106.');
+    expect(said.find((line) => line.includes('pilot'))).toContain('All 30 would cost about $0.159.');
     expect(said.at(-1)).toContain('over the limit');
+  });
+
+  it('measure one deal of each model, in a file of its own that also counts for the limit', async () => {
+    const world = provider();
+    const { run, results, options } = setup(world.fetch, { sort: 'measure' });
+    expect(await run()).toBe(true);
+    expect(Object.keys(results().runs).sort()).toEqual([`${BUG} cheapest`, `${BUG} full`]);
+    expect(fs.readdirSync(options.resultsDir)).toEqual(['measure-1.json']);
+    expect(fs.existsSync(options.readme)).toBe(false);
+    expect(paidBefore(options.resultsDir)).toBe(world.charged());
+    const before = world.calls.length;
+    expect(await run({ sort: 'run', limit: world.charged() + 10_000 })).toBe(false);
+    expect(world.calls.length).toBe(before);
   });
 
   it('wait out a short limit on requests in the middle of a job', async () => {
@@ -263,7 +284,7 @@ describe.concurrent('the evals', () => {
     expect(await run({ again: 'a test', code: { code: 'two', commit: 'def5678', clean: true } })).toBe(true);
     expect(left()).toEqual([]);
     // What the first start paid is still in its file.
-    expect(loadResults(options.resultsDir, false).reduce((sum, { data }) => sum + paidFor(data), 0)).toBe(world.charged());
+    expect(loadResults(options.resultsDir, 'run').reduce((sum, { data }) => sum + paidFor(data), 0)).toBe(world.charged());
     expect(paidFor(results())).toBeLessThan(world.charged());
   });
 
@@ -276,7 +297,7 @@ describe.concurrent('the evals', () => {
     await expect(run({ code })).rejects.toThrow('have changed since run-1.json');
     expect(await run({ code, again: 'a bug in the meter was fixed' })).toBe(true);
     expect(results()).toMatchObject({ commit: 'def5678', replaces: { file: 'run-1.json', done: 3, why: 'a bug in the meter was fixed' } });
-    expect(loadResults(options.resultsDir, false).length).toBe(2);
+    expect(loadResults(options.resultsDir, 'run').length).toBe(2);
   });
 });
 

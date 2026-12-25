@@ -180,7 +180,7 @@ async function agree(setup: Setup, prepared: Prepared, values: Values) {
     const found = await scoutUntilDone(setup, prepared, sandbox, values.job, quoteLimit);
     ({ spent } = found);
     brief = { ...found.brief, testCommand: values.test ?? found.brief.testCommand, installCommand: values.install ?? found.brief.installCommand };
-    task = await firstMessage(values.job, brief, { ws, sandbox, items: [], signal: io.signal });
+    task = (await firstMessage(values.job, brief, { ws, sandbox, items: [], signal: io.signal })).text;
   } finally {
     await sandbox.remove();
   }

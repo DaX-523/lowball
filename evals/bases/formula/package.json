@@ -1,0 +1,10 @@
+{
+  "name": "formula",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "docs": "node src/docs.ts docs/reference.md",
+    "formula": "node src/cli.ts"
+  }
+}

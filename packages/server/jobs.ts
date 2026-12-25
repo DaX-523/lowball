@@ -10,7 +10,7 @@ import { runLoop, type LoopEnd, type LoopEvent, type LoopResult, type PauseReaso
 import { buildInstructions, buildTask } from './agent/prompt.ts';
 import { runTool, toolsFor, type Item, type ToolContext } from './agent/tools.ts';
 import { saveRatio } from './calibration.ts';
-import { DealMeter, fixedBytes, type ReserveMiss, type SavedMeter } from './meter.ts';
+import { DealMeter, fixedBytes, recordOf, type CallRecord, type ReserveMiss, type SavedMeter } from './meter.ts';
 import type { OpenModel } from './models.ts';
 import { connectDocker, ensureImage, removeContainers, Sandbox, SandboxError, type CommandResult } from './sandbox.ts';
 import type { Brief } from './scout.ts';
@@ -75,6 +75,8 @@ export type Progress = {
   steps: number;
   before: TestRun;
   tools: Record<string, number>;
+  /** Jobs from before this was saved do not have it. */
+  calls?: CallRecord[];
   meter: SavedMeter;
   end: LoopEnd;
 };
@@ -117,6 +119,8 @@ export type JobResult = {
   misses: readonly ReserveMiss[];
   /** How often the agent called each tool. */
   tools: Record<string, number>;
+  /** The size and the cost of every model call. */
+  calls: CallRecord[];
 };
 
 /** Checks Docker before touching the repo, so a missing Docker leaves nothing behind. */
@@ -139,19 +143,26 @@ export async function reopenJob(id: string, home?: string): Promise<Prepared> {
   return { docker, image: await ensureImage(docker), ws };
 }
 
+/** A file that the scout named, how big it is, and how much of it the agent sees at the start. */
+export type LikelyFile = { path: string; bytes: number; shown: number };
+
 /** The first message for the agent: the job, the brief and the start of each likely file. */
-export async function firstMessage(job: string, brief: Brief, ctx: ToolContext): Promise<string> {
+export async function firstMessage(job: string, brief: Brief, ctx: ToolContext): Promise<{ text: string; files: LikelyFile[] }> {
   const files: Array<{ path: string; text: string }> = [];
+  const sizes: LikelyFile[] = [];
   let left = FILES_BYTES;
+  let full = false;
   for (const file of brief.likelyFiles) {
     const { ok, output } = await runTool(ctx, 'read_file', { path: file });
     if (!ok) continue;
-    const text = cutLines(output, Math.min(FILE_BYTES, left));
-    if (!text) break;
+    const text: string = full ? '' : cutLines(output, Math.min(FILE_BYTES, left));
+    sizes.push({ path: file, bytes: (await fs.stat(path.join(ctx.ws.work, file))).size, shown: Buffer.byteLength(text) });
+    full ||= !text;
+    if (full) continue;
     files.push({ path: file, text });
     left -= Buffer.byteLength(text);
   }
-  return buildTask(job, brief, files);
+  return { text: buildTask(job, brief, files), files: sizes };
 }
 
 /** Whole lines only, with a note that says how to read the rest. */
@@ -217,12 +228,14 @@ export async function workOnDeal({ docker, image, ws }: Prepared, deal: Deal, op
     // Also before each call goes out, so the hold is on the screen and saved while the model works.
     meter.onChange = () => onEvent({ type: 'meter', spent: meter.spent, reserved: meter.reserved, limit: meter.limit });
     const used: Record<string, number> = { ...resume?.progress.tools };
+    const calls: CallRecord[] = [...(resume?.progress.calls ?? [])];
     const listen = (event: LoopEvent) => {
+      if (event.type === 'usage') calls.push(recordOf(event.usage, event.bytes));
       if (event.type === 'step' && event.tool) used[event.tool] = (used[event.tool] ?? 0) + 1;
       onEvent(event);
     };
     const save = (end: LoopEnd, { messages, steps }: Pick<LoopResult, 'messages' | 'steps'>) =>
-      options.onProgress?.({ messages, steps, before, tools: used, meter: meter.save(), end });
+      options.onProgress?.({ messages, steps, before, tools: used, calls: [...calls], meter: meter.save(), end });
     let shown = '';
     const showDiff = async () => {
       const diff = await diffWorkspace(ws);
@@ -281,7 +294,7 @@ export async function workOnDeal({ docker, image, ws }: Prepared, deal: Deal, op
     if (end.status === 'finished' && deal.quote) await saveRatio(deal.model, meter.spent, deal.quote.mid, options.home);
     return {
       ws, end, steps, before, after, verdict: judge(before, after), patch, files,
-      spent: meter.spent, limit: meter.limit, misses: meter.misses, tools: used,
+      spent: meter.spent, limit: meter.limit, misses: meter.misses, tools: used, calls,
     };
   } catch (error) {
     // Before the agent starts there is nothing to lose. After that, the work has been paid for.

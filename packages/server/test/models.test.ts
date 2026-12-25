@@ -52,7 +52,7 @@ it('sends low reasoning effort and the allowance, and reads back the real cost',
   const { bodies, usage } = await record('openai/gpt-6.1-terra');
   expect(bodies[0]).toMatchObject({ model: 'openai/gpt-6.1-terra', reasoning: { effort: 'low' }, max_tokens: 4321, usage: { include: true } });
   expect(bodies[0]!.tools.length).toBe(7);
-  expect(usage[0]).toEqual({ inputTokens: 1000, cachedTokens: 800, outputTokens: 50, cost: 0.0123 });
+  expect(usage[0]).toEqual({ inputTokens: 1000, cachedTokens: 800, cacheWriteTokens: 0, outputTokens: 50, thinkingTokens: 0, cost: 0.0123 });
   expect(JSON.stringify(bodies)).not.toContain('cache_control');
 });
 

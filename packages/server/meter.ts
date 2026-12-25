@@ -12,8 +12,13 @@ import {
 
 export type CallUsage = {
   inputTokens: number;
+  /** Read from the cache, at a lower price. */
   cachedTokens: number;
+  /** Written to the cache. Some models charge more for that. */
+  cacheWriteTokens?: number;
   outputTokens: number;
+  /** The part of the output that was thinking. */
+  thinkingTokens?: number;
   /** What OpenRouter says the call cost, in dollars. */
   cost: number | undefined;
 };
@@ -31,9 +36,29 @@ export type Meter = {
   outlook(messages: ModelMessage[]): { low: boolean; calls: number };
   /** How many input tokens too big the next call is. 0 or less means it fits. */
   overflow(messages: ModelMessage[]): number;
+  /** How many bytes a call with these messages sends. Next to the token count, this shows how a model counts. */
+  size?(messages: ModelMessage[]): number;
   /** How much money is missing for the smallest next call. The user sees this at the limit. */
   shortBy?(messages: ModelMessage[]): Micros;
 };
+
+/** What one call really used. Saved for every call, because totals cannot show which part of a quote was wrong. */
+export type CallRecord = {
+  /** Everything that was sent, in bytes. */
+  bytes: number;
+  input: number;
+  cached: number;
+  written: number;
+  output: number;
+  thinking: number;
+  /** In dollars, as OpenRouter says it. null if it did not. */
+  cost: number | null;
+};
+
+export const recordOf = (usage: CallUsage, bytes: number): CallRecord => ({
+  bytes, input: usage.inputTokens, cached: usage.cachedTokens, written: usage.cacheWriteTokens ?? 0,
+  output: usage.outputTokens, thinking: usage.thinkingTokens ?? 0, cost: usage.cost ?? null,
+});
 
 export type ReserveMiss = { reserved: Micros; cost: Micros };
 
@@ -174,6 +199,10 @@ export class DealMeter implements Meter {
     const input = this.#worstInput(messages);
     const rates = ratesAt(this.#prices, input);
     return input - tokensFor(this.#left() - MIN_OUTPUT_TOKENS * rates.output, rates.dearestInput);
+  }
+
+  size(messages: ModelMessage[]): number {
+    return this.#fixedBytes + this.#bytes(messages);
   }
 
   shortBy(messages: ModelMessage[]): Micros {

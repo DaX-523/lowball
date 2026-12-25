@@ -1,0 +1,9 @@
+{
+  "name": "depot",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "depot": "node src/cli.ts"
+  }
+}

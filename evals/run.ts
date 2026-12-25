@@ -1,6 +1,6 @@
 /**
  * npm run evals
- * Three modes on every task, with the same bids. It starts with three tasks, works out from them
+ * Three modes on every task, with the same bids. With --measure: one deal of each model on half of the tasks, to fit the price formula. It starts with three tasks, works out from them
  * what the rest will cost, and goes on only if the total stays under EVAL_LIMIT_USD. Everything is
  * saved as it finishes, so the same command carries on after a crash or when the credit ran out.
  */
@@ -14,31 +14,36 @@ import { parseAmount, showExact, type Micros } from '../packages/core/money.ts';
 import { DEFAULT_CALIBRATION } from '../packages/core/pricing.ts';
 import models from '../models.json' with { type: 'json' };
 import { collectBids, plannedBidCost, QUOTE_LIMIT } from '../packages/server/bids.ts';
+import type { LoopEvent } from '../packages/server/agent/loop.ts';
 import { firstMessage, makeDeal, prepareJob, reopenJob, undoJob, workOnDeal, type Deal, type JobResult, type Pause, type Prepared, type Progress } from '../packages/server/jobs.ts';
 import { lineUp, openModel, type Bidder, type Connection, type Lineup } from '../packages/server/models.ts';
 import { freeRequests, keyUsage } from '../packages/server/openrouter.ts';
 import { loadPrices } from '../packages/server/prices.ts';
 import { makeReceipt } from '../packages/server/receipt.ts';
 import { Sandbox, SandboxError } from '../packages/server/sandbox.ts';
+import { recordOf } from '../packages/server/meter.ts';
 import { scout, type ScoutResult } from '../packages/server/scout.ts';
 import { defaultHome } from '../packages/server/workspace.ts';
 import { README, writeReadme } from './report.ts';
 import {
-  Budget, codeNow, isComplete, isDeal, loadResults, MODES, nextFile, paidFor, RESULTS_DIR, ResultsFile, runKey,
-  type EvalRun, type Mode, type NoDeal, type OpenRun, type Results, type TaskQuote,
+  Budget, codeNow, isComplete, isDeal, loadResults, MODES, modesOf, nextFile, paidBefore, paidFor, RESULTS_DIR, ResultsFile, runKey,
+  type EvalRun, type Mode, type NoDeal, type OpenRun, type Results, type Sort, type TaskQuote,
 } from './results.ts';
+import { splitTasks } from './split.ts';
 import { loadTasks, makeTaskRepo, runHidden, type Task } from './tasks.ts';
 
-/** One bug, one feature and one refactor, in both languages. Chosen before any run. */
-export const PILOT = ['ts-stuck-error', 'py-markdown-tables', 'py-carriers'];
+/** One easy task and two hard ones, in both languages. All three are in the half for fitting, so a measuring run can use them too. */
+export const PILOT = ['ts-stuck-error', 'ts-refund-too-much', 'py-null-comparisons'];
+/** A measuring run only needs one deal of each model. */
+const MEASURED: Mode[] = ['full', 'cheapest'];
 const DEFAULT_LIMIT = '5';
 const AT_ONCE = 4;
 /** After the retries of the call itself, a busy provider gets this many more chances. */
 const PATIENCE = 2;
 
 export type EvalOptions = {
-  dev: boolean;
-  /** null: all 20. */
+  sort: Sort;
+  /** null: all of them, or for a measuring run, the half for fitting. */
   only: string[] | null;
   pilotOnly: boolean;
   /** Why the results so far do not count, to start all over. */
@@ -60,12 +65,15 @@ export type EvalOptions = {
 class Stop extends Error {}
 
 export async function runEvals(options: EvalOptions): Promise<boolean> {
-  const { dev, only, connection, home, resultsDir, say, signal } = options;
-  const tasks = await loadTasks(only ?? []);
-  const saved = loadResults(resultsDir, dev);
+  const { sort, only, connection, home, resultsDir, say, signal } = options;
+  const dev = sort === 'dev';
+  const everything = await loadTasks(only ?? []);
+  const halves = splitTasks(everything);
+  const tasks = sort === 'measure' && !only ? everything.filter(({ id }) => halves[id] === 'fit') : everything;
+  const saved = loadResults(resultsDir, sort);
   const { data: results, save } = await openResults(options, saved, tasks);
   // The limit is for everything together, so older results count too.
-  const others = saved.filter(({ data }) => data !== results).reduce((sum, { data }) => sum + paidFor(data), 0);
+  const others = (dev ? saved.reduce((sum, { data }) => sum + paidFor(data), 0) : paidBefore(resultsDir)) - paidFor(results);
   const budget = new Budget(options.limit, others + paidFor(results));
   const book = await loadPrices({ fresh: true, home, ...(connection.fetch && { fetch: connection.fetch }) });
   const lineup = lineUp(book, dev);
@@ -77,7 +85,7 @@ export async function runEvals(options: EvalOptions): Promise<boolean> {
   const rest = tasks.filter((task) => !pilot.includes(task));
   let stopped = pilot.length > 0 ? await workThrough(context, pilot) : null;
   if (!stopped && pilot.length > 0) {
-    const estimate = Math.round((paidOn(context, pilot) / pilot.length) * tasks.length);
+    const estimate = estimateAll(context, pilot, tasks);
     const total = others + results.lost + estimate;
     const enough = total < options.limit;
     say(`\nThe ${pilot.length} pilot tasks cost ${showExact(paidOn(context, pilot))}. All ${tasks.length} would cost about ${showExact(estimate)}. With everything paid before, that is ${showExact(total)} of ${showExact(options.limit)}.`);
@@ -88,7 +96,7 @@ export async function runEvals(options: EvalOptions): Promise<boolean> {
 
   if (!isComplete(results)) {
     const done = Object.keys(results.runs).length;
-    say(`\nNot complete: ${done} of ${tasks.length * MODES.length} runs are done. ${stopped ?? 'Some are still open.'}\nPaid so far: ${showExact(budget.spent)}. Run the same command again to carry on.`);
+    say(`\nNot complete: ${done} of ${tasks.length * modesOf(results).length} runs are done. ${stopped ?? 'Some are still open.'}\nPaid so far: ${showExact(budget.spent)}. Run the same command again to carry on.`);
     return false;
   }
   if (!results.finishedAt) {
@@ -96,8 +104,8 @@ export async function runEvals(options: EvalOptions): Promise<boolean> {
     results.finishedAt = new Date().toISOString();
     save();
   }
-  say(`\nAll ${tasks.length} tasks are done in all three modes. Paid in total: ${showExact(budget.spent)}.`);
-  if (!dev && !only) say(writeReadme(resultsDir, options.readme) ? 'The table in the README is new.' : 'The table in the README was already right.');
+  say(`\nAll ${tasks.length} tasks are done in the modes ${modesOf(results).join(', ')}. Paid in total: ${showExact(budget.spent)}.`);
+  if (sort === 'run' && !only) say(writeReadme(resultsDir, options.readme) ? 'The table in the README is new.' : 'The table in the README was already right.');
   return true;
 }
 
@@ -132,21 +140,23 @@ const bidderFor = (lineup: Lineup, place: number): Bidder => {
 const isUnused = (data: Results) => paidFor(data) === 0 && Object.keys(data.runs).length === 0;
 
 /** Carries on with the newest results, if they belong to the same code and tasks. */
-async function openResults({ dev, only, again, home, resultsDir, connection, say, code = codeNow() }: EvalOptions, saved: ResultsFile[], tasks: Task[]) {
+async function openResults({ sort, only, again, home, resultsDir, connection, say, code = codeNow() }: EvalOptions, saved: ResultsFile[], tasks: Task[]) {
+  const dev = sort === 'dev';
+  const modes = sort === 'measure' ? MEASURED : [...MODES];
   if (!dev && !code.clean) throw new Error('Commit the code and the tasks first. Otherwise nobody can tell what the results belong to.');
   const last = saved.at(-1);
   const ids = tasks.map((task) => task.id);
   const same = last && last.data.code === code.code && last.data.tasks.join() === ids.join();
   if (last && same && !again) {
-    say(`Carrying on with ${path.basename(last.file)}: ${Object.keys(last.data.runs).length} of ${ids.length * MODES.length} runs are done.`);
+    say(`Carrying on with ${path.basename(last.file)}: ${Object.keys(last.data.runs).length} of ${ids.length * modes.length} runs are done.`);
     return { data: last.data, save: () => last.save() };
   }
   if (last && !dev && !again && !isUnused(last.data)) {
     throw new Error(`The code or the tasks have changed since ${path.basename(last.file)}. Results of two versions cannot be mixed. To run everything again, say why: npm run evals -- --again "<reason>"`);
   }
   // A start that was refused before anything was paid leaves nothing to keep.
-  const fresh = new ResultsFile(last && isUnused(last.data) ? last.file : nextFile(resultsDir, dev), {
-    dev, startedAt: new Date().toISOString(), finishedAt: null, code: code.code, commit: code.commit, tasks: ids,
+  const fresh = new ResultsFile(last && isUnused(last.data) ? last.file : nextFile(resultsDir, sort), {
+    dev, modes, startedAt: new Date().toISOString(), finishedAt: null, code: code.code, commit: code.commit, tasks: ids,
     replaces: last && again && !isUnused(last.data) ? { file: path.basename(last.file), done: Object.keys(last.data.runs).length, why: again } : null,
     quotes: {}, runs: {}, open: {}, lost: 0, usage: { before: await keyUsage(connection), after: null },
   });
@@ -158,15 +168,24 @@ async function openResults({ dev, only, again, home, resultsDir, connection, say
 }
 
 const paidOn = ({ results }: Context, tasks: Task[]): Micros => tasks.reduce((sum, { id }) => {
-  const runs = MODES.map((mode) => results.runs[runKey(id, mode)]);
+  const runs = modesOf(results).map((mode) => results.runs[runKey(id, mode)]);
   return sum + (results.quotes[id]?.spent ?? 0) + runs.reduce((total, run) => total + (isDeal(run) && !run.sameAsFull ? run.spent : 0), 0);
 }, 0);
+
+/** A hard task costs several times more than an easy one, so each level counts for itself. */
+function estimateAll(context: Context, pilot: Task[], tasks: Task[]): Micros {
+  const at = (list: Task[], level: Task['level']) => list.filter((task) => task.level === level);
+  return Math.round((['easy', 'hard'] as const).reduce((sum, level) => {
+    const known = at(pilot, level).length > 0 ? at(pilot, level) : pilot;
+    return sum + (paidOn(context, known) / known.length) * at(tasks, level).length;
+  }, 0));
+}
 
 /** A few tasks at once. Returns why it stopped, or null when it went through all of them. */
 async function workThrough(context: Context, tasks: Task[]): Promise<string | null> {
   const halt = new AbortController();
   const signal = AbortSignal.any([context.signal, halt.signal]);
-  const queue = tasks.filter(({ id }) => MODES.some((mode) => !context.results.runs[runKey(id, mode)]));
+  const queue = tasks.filter(({ id }) => modesOf(context.results).some((mode) => !context.results.runs[runKey(id, mode)]));
   let why: string | null = null;
   await Promise.all(Array.from({ length: Math.min(AT_ONCE, queue.length) }, async () => {
     for (let task = queue.shift(); task && !signal.aborted; task = queue.shift()) {
@@ -191,7 +210,7 @@ async function workOnTask(context: Context, task: Task): Promise<void> {
     save();
     say(describe(task, mode, run));
   };
-  for (const mode of MODES) {
+  for (const mode of modesOf(results)) {
     if (results.runs[runKey(task.id, mode)]) continue;
     if (signal.aborted) throw new Stop('Stopped.');
     const bidder = mode === 'cheapest' ? cheap : middle;
@@ -228,7 +247,10 @@ const isBusy = (end: { status: string; reason?: string }): end is { status: 'pau
  */
 async function quoteTask(context: Context, task: Task): Promise<TaskQuote> {
   const { results, save, budget, lineup, connection, home, retryDelayMs, signal, say } = context;
-  const quote = results.quotes[task.id] ??= { scout: null, brief: null, message: null, scouted: false, bids: [], noBid: [], spent: 0 };
+  const quote = results.quotes[task.id] ??= { scout: null, brief: null, message: null, scouted: false, bids: [], noBid: [], calls: {}, spent: 0 };
+  const keep = (model: string, event: LoopEvent) => {
+    if (event.type === 'usage') ((quote.calls ??= {})[model] ??= []).push(recordOf(event.usage, event.bytes));
+  };
   const missing = () => lineup.bidders.filter(({ model }) => ![...quote.bids, ...quote.noBid].some((entry) => entry.model === model));
   if (quote.scouted && (!quote.message || missing().length === 0)) return quote;
 
@@ -243,7 +265,7 @@ async function quoteTask(context: Context, task: Task): Promise<TaskQuote> {
       const { bids, failed, spent } = await collectBids({
         job: task.job, brief: quote.brief!, task: quote.message, testCommand: task.test, bidders: missing(), connection, retryDelayMs,
         // The same rules for every quote, so the order of the tasks does not matter.
-        calibrationFor: () => DEFAULT_CALIBRATION, limit: QUOTE_LIMIT - quote.spent,
+        calibrationFor: () => DEFAULT_CALIBRATION, limit: QUOTE_LIMIT - quote.spent, onEvent: ({ model }, event) => keep(model, event),
       });
       quote.spent += spent;
       quote.bids.push(...bids);
@@ -276,6 +298,7 @@ async function quoteTask(context: Context, task: Task): Promise<TaskQuote> {
         for (let tries = 0; ; tries++) {
           const { result, spent } = await scout({
             job: task.job, ws, sandbox, worker: lineup.scout, connection, limit: QUOTE_LIMIT - plannedBidCost(lineup.bidders) - quote.spent, retryDelayMs, resume,
+            onEvent: (event) => keep(lineup.scout.model, event),
           });
           quote.spent += spent;
           const { end } = result;
@@ -292,7 +315,9 @@ async function quoteTask(context: Context, task: Task): Promise<TaskQuote> {
           if (end.status === 'finished') {
             // The user of this repo knows its test command, so the scout's guess does not matter.
             quote.brief = { ...end.report, testCommand: task.test, installCommand: null };
-            quote.message = await firstMessage(task.job, quote.brief, { ws, sandbox, items: [] });
+            const first = await firstMessage(task.job, quote.brief, { ws, sandbox, items: [] });
+            quote.message = first.text;
+            quote.files = first.files;
           }
           quote.scouted = true;
           save();
@@ -413,7 +438,7 @@ async function judge(task: Task, { docker, image, ws }: Prepared, choice: Choice
     quote: choice.quote, prices: deal.prices, spent: result.spent, steps: result.steps, endedEarly: receipt.endedEarly, wrapUp, misses: result.misses.length,
     own: { before: result.before?.passed ?? null, after: result.after?.passed ?? null },
     hidden, passed: hidden.total > 0 && hidden.failed.length === 0,
-    tools: result.tools, seconds: 0, patch: result.patch,
+    tools: result.tools, calls: result.calls, seconds: 0, patch: result.patch,
   };
 }
 
@@ -426,13 +451,14 @@ function describe(task: Task, mode: Mode, run: EvalRun | NoDeal): string {
 }
 
 async function main(): Promise<number> {
-  const { values } = parseArgs({ options: { dev: { type: 'boolean' }, pilot: { type: 'boolean' }, tasks: { type: 'string' }, again: { type: 'string' } } });
+  const { values } = parseArgs({ options: { dev: { type: 'boolean' }, measure: { type: 'boolean' }, pilot: { type: 'boolean' }, tasks: { type: 'string' }, again: { type: 'string' } } });
   const { OPENROUTER_API_KEY: apiKey, EVAL_LIMIT_USD = DEFAULT_LIMIT } = process.env;
   if (!apiKey) throw new Error('OPENROUTER_API_KEY is not set. Put it in .env.');
   const limit = parseAmount(EVAL_LIMIT_USD);
   if (!limit) throw new Error(`EVAL_LIMIT_USD is "${EVAL_LIMIT_USD}". That is not an amount.`);
   const dev = values.dev ?? false;
-  if (values.tasks && !dev) throw new Error('Some tasks only is for --dev. The results in the README need all 20.');
+  if (values.tasks && !dev) throw new Error('Some tasks only is for --dev. The results in the README need all of them.');
+  if (values.measure && dev) throw new Error('Choose --measure or --dev. Free models say nothing about real costs.');
   const connection: Connection = { apiKey };
   if (dev) {
     const free = await freeRequests(connection);
@@ -444,7 +470,7 @@ async function main(): Promise<number> {
     stop.abort();
   });
   const done = await runEvals({
-    dev, only: values.tasks?.split(',') ?? null, pilotOnly: values.pilot ?? false, again: values.again ?? null, limit, connection,
+    sort: dev ? 'dev' : values.measure ? 'measure' : 'run', only: values.tasks?.split(',') ?? null, pilotOnly: values.pilot ?? false, again: values.again ?? null, limit, connection,
     home: path.join(defaultHome(), 'evals'), resultsDir: RESULTS_DIR, readme: README, signal: stop.signal, say: (text) => console.log(text),
   });
   return done ? 0 : 1;
