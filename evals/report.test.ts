@@ -72,7 +72,8 @@ describe('the report', () => {
     expect(text).toContain('**What haggling dropped:** 1 tests item. On 1 task there was nothing to drop');
     expect(text).toContain('Our meter counted $0.0204, and OpenRouter charged $0.0204.');
     expect(text).not.toContain('run again');
-    expect(markdown(results({ replaces: { file: 'run-1.json', why: 'the meter had a bug' } }), 'run-2.json')).toMatch(/^All 2 tasks were run again, because the meter had a bug\./);
+    expect(markdown(results({ replaces: { file: 'run-1.json', done: 3, why: 'the meter had a bug' } }), 'run-2.json'))
+      .toMatch(/^All 2 tasks were run again, because the meter had a bug\. The start before, with 3 of 6 runs done, is in \[run-1\.json\]/);
   });
 
   it('never uses results from free models, or half of the results', () => {

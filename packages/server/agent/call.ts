@@ -6,8 +6,11 @@ const MAX_OUTPUT_TOKENS = 8_000;
 const CALL_TIMEOUT = 5 * 60_000;
 /** Failed calls use up the free requests of the day too, so there are never more tries than this. */
 export const MAX_TRIES = 3;
-/** If a provider asks for a longer wait than this, pause the job instead of sitting still. */
-const MAX_WAIT = 60_000;
+/**
+ * If somebody asks for a longer wait than this, pause the job instead of sitting still. It is a minute,
+ * and a little more, because limits per minute are common and two clocks never quite agree.
+ */
+const MAX_WAIT = 65_000;
 /** Wrong key, no credit, no provider at our price: a retry is no use now, but the job itself is fine. */
 const STUCK = new Set([401, 402, 404]);
 /** The provider gave up waiting. A model may have worked, and somebody may charge for it. */
@@ -92,7 +95,7 @@ export async function callModel(
     } catch (error) {
       problem = timeout.aborted
         ? { again: true, refused: false, wait: 0, why: `No answer after ${CALL_TIMEOUT / 60_000} minutes.` }
-        : readProblem(error);
+        : readProblem(error, options.free);
       meter.settle(problem.refused && !signal?.aborted ? 'refused' : null);
     }
     if (signal?.aborted) return { kind: 'cancelled' };
@@ -126,7 +129,7 @@ type Problem = {
 };
 
 /** Turns an error into a decision: is it worth another try, when, and could it have cost anything? */
-export function readProblem(error: unknown, now = Date.now()): Problem {
+export function readProblem(error: unknown, free = false, now = Date.now()): Problem {
   const text = error instanceof Error ? error.message : String(error);
   if (NoContentGeneratedError.isInstance(error)) return { again: true, refused: false, wait: 0, why: 'The provider sent an empty answer.' };
   if (error instanceof BrokenConnection) return { again: true, refused: false, wait: 0, why: text };
@@ -146,19 +149,20 @@ export function readProblem(error: unknown, now = Date.now()): Problem {
   const retryAfter = headers['retry-after'];
   let wait = retryAfter === undefined ? 0 : Number(retryAfter) * 1000;
   if (Number.isNaN(wait)) wait = Date.parse(retryAfter!) - now || 0;
-  // OpenRouter's own free limits have no Retry-After, only the time when they start again.
+  // OpenRouter's own limits have no Retry-After, only the time when they start again. That can be
+  // within a minute, also for paid models, or tomorrow, when the free requests of the day are gone.
   const reset = Number(headers['x-ratelimit-reset']);
   const ownLimit = status === 429 && retryAfter === undefined && reset > now;
   if (ownLimit) wait = reset - now;
 
   const why =
-    ownLimit ? `Your limit for free requests is reached. It starts again at ${new Date(reset).toISOString().slice(0, 16).replace('T', ' ')} UTC.`
+    ownLimit ? `${free ? 'Your limit for free requests' : 'A limit on requests'} is reached. It starts again at ${new Date(reset).toISOString().slice(0, 19).replace('T', ' ')} UTC. (${text})`
     : status === 429 || status === 503 ? `The provider is too busy to answer. (${text})`
     : status === 401 ? 'OpenRouter did not accept the key in .env.'
     : status === 402 ? `Your OpenRouter account is out of credit. Add some, then try again. (${text})`
     : status === 404 ? `No provider offers this model at the agreed price right now. (${text})`
     : text;
-  return { again, stuck: STUCK.has(status ?? 0) || ownLimit, refused, wait: Math.max(0, wait), why };
+  return { again, stuck: STUCK.has(status ?? 0) || (ownLimit && wait > MAX_WAIT), refused, wait: Math.max(0, wait), why };
 }
 
 /** The connection failed, before the answer or in the middle of it. Nobody knows what the call cost. */

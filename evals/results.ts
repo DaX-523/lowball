@@ -69,7 +69,7 @@ export type Results = {
   /** The tasks this run is about. The README needs all 20. */
   tasks: string[];
   /** Why the results before this one do not count any more. */
-  replaces: { file: string; why: string } | null;
+  replaces: { file: string; done: number; why: string } | null;
   quotes: Record<string, TaskQuote>;
   runs: Record<string, EvalRun | NoDeal>;
   /** Work that was started and is not finished. The money is spent, so it counts. */

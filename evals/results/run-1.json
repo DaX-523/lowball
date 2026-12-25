@@ -1,0 +1,770 @@
+{
+ "dev": false,
+ "startedAt": "2026-12-25T08:03:42.987Z",
+ "finishedAt": null,
+ "code": "bfb49c8939de0ff6",
+ "commit": "f6c9890",
+ "tasks": [
+  "py-carriers",
+  "py-double-booking",
+  "py-ignored-settings",
+  "py-lost-cent",
+  "py-markdown-tables",
+  "py-missing-detail",
+  "py-monthly-bills",
+  "py-shared-tags",
+  "py-stock-holds",
+  "py-wrong-test",
+  "ts-csv-import",
+  "ts-log-report",
+  "ts-lost-orders",
+  "ts-no-callbacks",
+  "ts-note-search",
+  "ts-one-money",
+  "ts-readme-orders",
+  "ts-stuck-error",
+  "ts-undo-redo",
+  "ts-wrong-day"
+ ],
+ "replaces": null,
+ "quotes": {
+  "py-carriers": {
+   "scout": {
+    "model": "anthropic/claude-haiku-5.5",
+    "prices": {
+     "input": 100000,
+     "output": 500000,
+     "cacheRead": 10000,
+     "cacheWrite": 125000,
+     "raised": [
+      {
+       "from": 100000,
+       "input": 500000,
+       "output": 2500000,
+       "cacheRead": 50000,
+       "cacheWrite": 625000
+      }
+     ]
+    }
+   },
+   "brief": {
+    "summary": "Carrier logic is hard-coded as if/elif on lowercased name in shipping/shipping.py: cost(carrier, kg, country), days(carrier, country), label(carrier, order_id). shipping/carriers.py does NOT exist yet and must be created with CARRIERS dict and register(name, carrier). Refactor: move the post, speedy and bike rules into one object per carrier with cost(kg, country), days(country), label(order_id), register them in CARRIERS, and make the three functions in shipping.py look up CARRIERS[carrier.lower()] with no carrier names left in that file. Keep behaviour exact: cost checks kg <= 0 (ValueError…",
+    "stack": "Python 3, pytest (tests in tests/test_shipping.py, imports from shipping.shipping)",
+    "installCommand": null,
+    "testCommand": "python3 -m pytest -q",
+    "likelyFiles": [
+     "shipping/shipping.py",
+     "tests/test_shipping.py",
+     "shipping/__init__.py",
+     "README.md"
+    ],
+    "risks": [
+     "shipping/carriers.py is missing, so it must be created; the register/CARRIERS names in the job are not yet in the repo.",
+     "shipping/__init__.py is empty; importing carriers so the built-in carriers are registered must happen somewhere that loads before the lookups (e.g. shipping.py importing carriers, without shipping.py…",
+     "Circular import risk if carriers.py imports from shipping.py.",
+     "Error order in cost: kg <= 0 check comes before unknown-carrier check; keep it.",
+     "Carrier name lookup is case-insensitive (carrier.lower()), and the Unknown carrier message uses the original input string."
+    ]
+   },
+   "message": "# The job\nMake it easy to add a carrier\n\nTo add a carrier, we have to change three functions in `shipping/shipping.py`, and we always forget one. Change this:\n\n- Each carrier becomes one object with the methods `cost(kg, country)`, `days(country)` and `label(order_id)`.\n- `shipping/carriers.py` keeps them in a dictionary called `CARRIERS`, by name in small letters.\n- `register(name, carrier)`, in the same file, adds one. After that, `cost`, `days` and `label` in `shipping/shipping.py` must work for it without any other change.\n\n`shipping/shipping.py` must not name any carrier after that. What the three functions return, and the errors they raise, must stay exactly the same for the carriers we have.\n\n# Brief\nA scout looked at the repo first. It can be wrong, so check what you use.\n- Summary: Carrier logic is hard-coded as if/elif on lowercased name in shipping/shipping.py: cost(carrier, kg, country), days(carrier, country), label(carrier, order_id). shipping/carriers.py does NOT exist yet and must be created with CARRIERS dict and register(name, carrier). Refactor: move the post, speedy and bike rules into one object per carrier with cost(kg, country), days(country), label(order_id), register them in CARRIERS, and make the three functions in shipping.py look up CARRIERS[carrier.lower()] with no carrier names left in that file. Keep behaviour exact: cost checks kg <= 0 (ValueError…\n- Stack: Python 3, pytest (tests in tests/test_shipping.py, imports from shipping.shipping)\n- Tests: python3 -m pytest -q\n- Likely files: shipping/shipping.py, tests/test_shipping.py, shipping/__init__.py, README.md\n- Risk: shipping/carriers.py is missing, so it must be created; the register/CARRIERS names in the job are not yet in the repo.\n- Risk: shipping/__init__.py is empty; importing carriers so the built-in carriers are registered must happen somewhere that loads before the lookups (e.g. shipping.py importing carriers, without shipping.py…\n- Risk: Circular import risk if carriers.py imports from shipping.py.\n- Risk: Error order in cost: kg <= 0 check comes before unknown-carrier check; keep it.\n- Risk: Carrier name lookup is case-insensitive (carrier.lower()), and the Unknown carrier message uses the original input string.\n\n# Likely files, as read_file shows them\n## shipping/shipping.py\n1\timport math\n2\t\n3\t\n4\tdef cost(carrier, kg, country):\n5\t    \"\"\"The price in cents.\"\"\"\n6\t    name = carrier.lower()\n7\t    if kg <= 0:\n8\t        raise ValueError(\"A parcel must weigh something\")\n9\t    if name == \"post\":\n10\t        price = 400 + 100 * math.ceil(kg)\n11\t        if country != \"DE\":\n12\t            price += 900\n13\t        return price\n14\t    elif name == \"speedy\":\n15\t        # Speedy charges for at least 2 kg.\n16\t        price = 990 + 150 * math.ceil(max(kg, 2))\n17\t        if country != \"DE\":\n18\t            price *= 2\n19\t        return price\n20\t    elif name == \"bike\":\n21\t        if country != \"DE\":\n22\t            raise ValueError(\"Bike only delivers in DE\")\n23\t        if kg > 5:\n24\t            raise ValueError(\"Bike takes 5 kg at most\")\n25\t        return 700\n26\t    raise ValueError(f\"Unknown carrier: {carrier}\")\n27\t\n28\t\n29\tdef days(carrier, country):\n30\t    \"\"\"How many days it takes.\"\"\"\n31\t    name = carrier.lower()\n32\t    if name == \"post\":\n33\t        return 3 if country == \"DE\" else 8\n34\t    elif name == \"speedy\":\n35\t        return 1 if country == \"DE\" else 2\n36\t    elif name == \"bike\":\n37\t        if country != \"DE\":\n38\t            raise ValueError(\"Bike only delivers in DE\")\n39\t        return 0\n40\t    raise ValueError(f\"Unknown carrier: {carrier}\")\n41\t\n42\t\n43\tdef label(carrier, order_id):\n44\t    \"\"\"The text on the label.\"\"\"\n45\t    name = carrier.lower()\n46\t    if name == \"post\":\n47\t        return f\"POST-{order_id:08d}\"\n48\t    elif name == \"speedy\":\n49\t        return f\"SPD{order_id}\"\n50\t    elif name == \"bike\":\n51\t        return f\"bike {order_id}\"\n52\t    raise ValueError(f\"Unknown carrier: {carrier}\")\n\n\n## tests/test_shipping.py\n1\timport pytest\n2\t\n3\tfrom shipping.shipping import cost, days, label\n4\t\n5\t\n6\tdef test_post():\n7\t    assert cost(\"post\", 1.2, \"DE\") == 600\n8\t    assert cost(\"Post\", 1.2, \"FR\") == 1500\n9\t    assert days(\"post\", \"DE\") == 3\n10\t    assert label(\"post\", 42) == \"POST-00000042\"\n11\t\n12\t\n13\tdef test_bike_stays_in_the_country():\n14\t    with pytest.raises(ValueError, match=\"only delivers in DE\"):\n15\t        cost(\"bike\", 1, \"FR\")\n16\t\n17\t\n18\tdef test_unknown_carrier():\n19\t    with pytest.raises(ValueError, match=\"Unknown carrier: Owl\"):\n20\t        cost(\"Owl\", 1, \"DE\")\n\n\n## shipping/__init__.py\nThe file is empty.\n\n## README.md\n1\t# Shipping\n2\t\n3\tWhat it costs to send a parcel, how many days it takes and what is on the label. Prices are in cents.\n4\t\n5\tRun the tests with `python3 -m pytest -q`.\n",
+   "scouted": true,
+   "bids": [
+    {
+     "model": "deepseek/deepseek-v4.1-flash-1214",
+     "name": "DeepSeek Flash",
+     "voice": "brisk",
+     "prices": {
+      "input": 20000,
+      "output": 100000,
+      "cacheRead": 18000,
+      "cacheWrite": null,
+      "raised": []
+     },
+     "calibration": {
+      "low": 0.7,
+      "high": 1.6
+     },
+     "startBytes": 10476,
+     "items": [
+      {
+       "id": "refactor-carriers",
+       "title": "Move carrier logic into objects and a registry",
+       "kind": "core",
+       "steps": 5,
+       "outputTokens": 1800
+      },
+      {
+       "id": "carrier-tests",
+       "title": "Add tests that register a carrier from outside",
+       "kind": "tests",
+       "steps": 3,
+       "outputTokens": 900
+      },
+      {
+       "id": "add-carrier-docs",
+       "title": "Document how to add a carrier in the README",
+       "kind": "docs",
+       "steps": 1,
+       "outputTokens": 250
+      }
+     ],
+     "approach": "Create shipping/carriers.py holding one carrier object per built-in (post, speedy, bike) with cost/days/label, a CARRIERS dict keyed by lowercase name, and register(name, carrier) that inserts under name.lower(). Have shipping/shipping.py import carriers and simply do a CARRIERS lookup with the same argument-check order (kg <= 0 first, then unknown carrier using the original input string) and ide…",
+     "risk": "low"
+    },
+    {
+     "model": "openai/gpt-6.1-terra",
+     "name": "GPT-6.1 Terra",
+     "voice": "plain",
+     "prices": {
+      "input": 1000000,
+      "output": 5000000,
+      "cacheRead": 50000,
+      "cacheWrite": 1250000,
+      "raised": [
+       {
+        "from": 272000,
+        "input": 2000000,
+        "output": 7500000,
+        "cacheRead": 100000,
+        "cacheWrite": 2500000
+       }
+      ]
+     },
+     "calibration": {
+      "low": 0.7,
+      "high": 1.6
+     },
+     "startBytes": 10434,
+     "items": [
+      {
+       "id": "carrier-registry",
+       "title": "Refactor shipping through a carrier registry",
+       "kind": "core",
+       "steps": 5,
+       "outputTokens": 2200
+      },
+      {
+       "id": "registry-tests",
+       "title": "Add tests for registration and compatibility",
+       "kind": "tests",
+       "steps": 3,
+       "outputTokens": 1800
+      },
+      {
+       "id": "carrier-docs",
+       "title": "Document how to add a carrier",
+       "kind": "docs",
+       "steps": 1,
+       "outputTokens": 500
+      }
+     ],
+     "approach": "Inspect the existing implementation and tests, then move the built-in rules into carrier objects and route shipping functions through the registry while preserving validation, results, and errors. Run the existing test suite and check that registration works without naming carriers in shipping.py.",
+     "risk": "medium"
+    },
+    {
+     "model": "anthropic/claude-sonnet-5.6",
+     "name": "Claude Sonnet",
+     "voice": "careful",
+     "prices": {
+      "input": 2000000,
+      "output": 10000000,
+      "cacheRead": 100000,
+      "cacheWrite": 2500000,
+      "raised": []
+     },
+     "calibration": {
+      "low": 0.7,
+      "high": 1.6
+     },
+     "startBytes": 10495,
+     "items": [
+      {
+       "id": "carrier-objects",
+       "title": "Move carriers into objects with a CARRIERS registry",
+       "kind": "core",
+       "steps": 5,
+       "outputTokens": 1400
+      },
+      {
+       "id": "carrier-tests",
+       "title": "Add tests for registering a carrier and unchanged behaviour",
+       "kind": "tests",
+       "steps": 2,
+       "outputTokens": 800
+      },
+      {
+       "id": "carrier-docs",
+       "title": "Document how to add a carrier in the README",
+       "kind": "docs",
+       "steps": 2,
+       "outputTokens": 250
+      }
+     ],
+     "approach": "Create shipping/carriers.py with one object per existing carrier, a CARRIERS dict and register(), then make the three functions in shipping.py look carriers up there. Each function keeps its current check order, error messages and case handling.",
+     "risk": "low"
+    }
+   ],
+   "noBid": [],
+   "spent": 8980
+  },
+  "py-markdown-tables": {
+   "scout": {
+    "model": "anthropic/claude-haiku-5.5",
+    "prices": {
+     "input": 100000,
+     "output": 500000,
+     "cacheRead": 10000,
+     "cacheWrite": 125000,
+     "raised": [
+      {
+       "from": 100000,
+       "input": 500000,
+       "output": 2500000,
+       "cacheRead": 50000,
+       "cacheWrite": 625000
+      }
+     ]
+    }
+   },
+   "brief": {
+    "summary": "Add GFM-style table support to to_html in docs/markdown.py. The converter splits text into blocks on blank lines (to_html), and _block decides between heading and paragraph, with _inline doing escaping, bold and code. Add a table branch in _block: detect a second line made only of dash cells with optional colons and the same cell count as the first line; emit <table> with <tr><th>/<td> rows and text-align style from colons. Cells should go through _inline; split on unescaped | (\\| is a literal pipe, so handle it before/while splitting and unescape afterwards). Pad short rows with empty cells,…",
+    "stack": "Python, re and html stdlib only; tests with pytest (tests/test_markdown.py)",
+    "installCommand": null,
+    "testCommand": "python3 -m pytest -q",
+    "likelyFiles": [
+     "docs/markdown.py",
+     "tests/test_markdown.py",
+     "README.md"
+    ],
+    "risks": [
+     "Blocks are split on blank lines, so a table block with a leading or trailing pipe is fine but the strip of the block is per block only.",
+     "Escaping: html.escape runs in _inline; splitting on | must not break inside escaped text, and \\| must become | without being treated as a delimiter.",
+     "Existing paragraphs whose second line happens to be dashes and pipes could be misdetected; the rule requires equal cell counts.",
+     "Heading regex uses fullmatch on the whole block, so table detection should not interfere with it.",
+     "No existing table tests; add ones for alignment, missing outer pipes, short/long rows, and \\|."
+    ]
+   },
+   "message": "# The job\nSupport tables in the Markdown converter\n\nAdd tables to `to_html` in `docs/markdown.py`:\n\n```\n| Name | Price |\n|:-----|------:|\n| Tea  | 3     |\n```\n\nmust become\n\n```\n<table>\n<tr><th style=\"text-align:left\">Name</th><th style=\"text-align:right\">Price</th></tr>\n<tr><td style=\"text-align:left\">Tea</td><td style=\"text-align:right\">3</td></tr>\n</table>\n```\n\n- A block is a table if its second line only has cells made of dashes, with an optional colon at either end, and has as many cells as the first line. Otherwise it stays a paragraph.\n- `:--` is left, `--:` is right and `:-:` is center. Without a colon there is no style attribute.\n- The `|` at the start and at the end of a line can be left out.\n- Bold, code and escaping work in cells as they do elsewhere. `\\|` in a cell is a plain `|`.\n- A row with too few cells is filled up with empty ones. Extra cells are dropped.\n\n# Brief\nA scout looked at the repo first. It can be wrong, so check what you use.\n- Summary: Add GFM-style table support to to_html in docs/markdown.py. The converter splits text into blocks on blank lines (to_html), and _block decides between heading and paragraph, with _inline doing escaping, bold and code. Add a table branch in _block: detect a second line made only of dash cells with optional colons and the same cell count as the first line; emit <table> with <tr><th>/<td> rows and text-align style from colons. Cells should go through _inline; split on unescaped | (\\| is a literal pipe, so handle it before/while splitting and unescape afterwards). Pad short rows with empty cells,…\n- Stack: Python, re and html stdlib only; tests with pytest (tests/test_markdown.py)\n- Tests: python3 -m pytest -q\n- Likely files: docs/markdown.py, tests/test_markdown.py, README.md\n- Risk: Blocks are split on blank lines, so a table block with a leading or trailing pipe is fine but the strip of the block is per block only.\n- Risk: Escaping: html.escape runs in _inline; splitting on | must not break inside escaped text, and \\| must become | without being treated as a delimiter.\n- Risk: Existing paragraphs whose second line happens to be dashes and pipes could be misdetected; the rule requires equal cell counts.\n- Risk: Heading regex uses fullmatch on the whole block, so table detection should not interfere with it.\n- Risk: No existing table tests; add ones for alignment, missing outer pipes, short/long rows, and \\|.\n\n# Likely files, as read_file shows them\n## docs/markdown.py\n1\timport html\n2\timport re\n3\t\n4\t\n5\tdef to_html(text: str) -> str:\n6\t    blocks = [block.strip(\"\\n\") for block in re.split(r\"\\n\\s*\\n\", text) if block.strip()]\n7\t    return \"\\n\".join(_block(block) for block in blocks)\n8\t\n9\t\n10\tdef _block(block: str) -> str:\n11\t    heading = re.fullmatch(r\"(#{1,3}) (.+)\", block)\n12\t    if heading:\n13\t        level = len(heading[1])\n14\t        return f\"<h{level}>{_inline(heading[2])}</h{level}>\"\n15\t    return f\"<p>{_inline(block)}</p>\"\n16\t\n17\t\n18\tdef _inline(text: str) -> str:\n19\t    text = html.escape(text, quote=False)\n20\t    text = re.sub(r\"\\*\\*(.+?)\\*\\*\", r\"<strong>\\1</strong>\", text)\n21\t    return re.sub(r\"`(.+?)`\", r\"<code>\\1</code>\", text)\n\n\n## tests/test_markdown.py\n1\tfrom docs.markdown import to_html\n2\t\n3\t\n4\tdef test_headings_and_paragraphs():\n5\t    assert to_html(\"# Title\\n\\nSome **bold** text\\nand `code`.\\n\") == (\n6\t        \"<h1>Title</h1>\\n<p>Some <strong>bold</strong> text\\nand <code>code</code>.</p>\"\n7\t    )\n8\t\n9\t\n10\tdef test_escapes_html():\n11\t    assert to_html(\"a < b & c\") == \"<p>a &lt; b &amp; c</p>\"\n\n\n## README.md\n1\t# Markdown converter\n2\t\n3\tA small converter for our help pages. Blocks are separated by empty lines. It knows headings, paragraphs, **bold** and `code`.\n4\t\n5\tRun the tests with `python3 -m pytest -q`.\n",
+   "scouted": true,
+   "bids": [
+    {
+     "model": "deepseek/deepseek-v4.1-flash-1214",
+     "name": "DeepSeek Flash",
+     "voice": "brisk",
+     "prices": {
+      "input": 20000,
+      "output": 100000,
+      "cacheRead": 18000,
+      "cacheWrite": null,
+      "raised": []
+     },
+     "calibration": {
+      "low": 0.7,
+      "high": 1.6
+     },
+     "startBytes": 9415,
+     "items": [
+      {
+       "id": "table-support",
+       "title": "Add table detection and HTML rendering to to_html",
+       "kind": "core",
+       "steps": 5,
+       "outputTokens": 900
+      },
+      {
+       "id": "table-tests",
+       "title": "Add pytest coverage for alignment, optional outer pipes, short/long rows, and e…",
+       "kind": "tests",
+       "steps": 2,
+       "outputTokens": 700
+      },
+      {
+       "id": "table-docs",
+       "title": "Document table syntax and alignment in the README",
+       "kind": "docs",
+       "steps": 1,
+       "outputTokens": 150
+      }
+     ],
+     "approach": "Read docs/markdown.py and the existing tests, then add a table branch in _block (before the paragraph fallback) that splits rows on unescaped pipes, accepts a delimiter row of dash cells with optional colons matching the header cell count, pads/truncates body rows, renders th/td with text-align styles, and passes each cell through _inline after converting \\\\| to a literal pipe. Existing paragraph…",
+     "risk": "medium"
+    },
+    {
+     "model": "openai/gpt-6.1-terra",
+     "name": "GPT-6.1 Terra",
+     "voice": "plain",
+     "prices": {
+      "input": 1000000,
+      "output": 5000000,
+      "cacheRead": 50000,
+      "cacheWrite": 1250000,
+      "raised": [
+       {
+        "from": 272000,
+        "input": 2000000,
+        "output": 7500000,
+        "cacheRead": 100000,
+        "cacheWrite": 2500000
+       }
+      ]
+     },
+     "calibration": {
+      "low": 0.7,
+      "high": 1.6
+     },
+     "startBytes": 9319,
+     "items": [
+      {
+       "id": "implement-tables",
+       "title": "Add table support to the Markdown converter",
+       "kind": "core",
+       "steps": 5,
+       "outputTokens": 2200
+      },
+      {
+       "id": "table-tests",
+       "title": "Add regression tests for table parsing and rendering",
+       "kind": "tests",
+       "steps": 3,
+       "outputTokens": 2400
+      },
+      {
+       "id": "table-docs",
+       "title": "Document supported table syntax",
+       "kind": "docs",
+       "steps": 1,
+       "outputTokens": 450
+      }
+     ],
+     "approach": "Inspect the converter and its existing tests, then implement table detection and rendering using the existing inline formatting behavior. Run the relevant tests and full suite, checking edge cases around escaped pipes and cell counts.",
+     "risk": "medium"
+    },
+    {
+     "model": "anthropic/claude-sonnet-5.6",
+     "name": "Claude Sonnet",
+     "voice": "careful",
+     "prices": {
+      "input": 2000000,
+      "output": 10000000,
+      "cacheRead": 100000,
+      "cacheWrite": 2500000,
+      "raised": []
+     },
+     "calibration": {
+      "low": 0.7,
+      "high": 1.6
+     },
+     "startBytes": 9362,
+     "items": [
+      {
+       "id": "tables",
+       "title": "Add table parsing and rendering to to_html",
+       "kind": "core",
+       "steps": 4,
+       "outputTokens": 900
+      },
+      {
+       "id": "table-tests",
+       "title": "Add tests for alignment, outer pipes, short and long rows, and escaped pipes",
+       "kind": "tests",
+       "steps": 2,
+       "outputTokens": 800
+      },
+      {
+       "id": "table-docs",
+       "title": "Document the table syntax in the README",
+       "kind": "docs",
+       "steps": 2,
+       "outputTokens": 250
+      }
+     ],
+     "approach": "Add a table branch to _block that splits rows on unescaped pipes, checks the delimiter row, and renders each cell through _inline with its alignment.",
+     "risk": "low"
+    }
+   ],
+   "noBid": [],
+   "spent": 8587
+  },
+  "ts-stuck-error": {
+   "scout": {
+    "model": "anthropic/claude-haiku-5.5",
+    "prices": {
+     "input": 100000,
+     "output": 500000,
+     "cacheRead": 10000,
+     "cacheWrite": 125000,
+     "raised": [
+      {
+       "from": 100000,
+       "input": 500000,
+       "output": 2500000,
+       "cacheRead": 50000,
+       "cacheWrite": 625000
+      }
+     ]
+    }
+   },
+   "brief": {
+    "summary": "A failed provider load is cached for ten minutes. The bug is in AsyncCache.get in src/cache.ts: it stores the load promise with a ten-minute expiry before knowing whether it succeeds, so a rejected promise is returned until expiry. Fix: when the promise rejects, delete the entry (only if it is still the same entry), so the next call retries. Keep the ten-minute expiry for successful rates and keep sharing in-flight loads (the stored promise is reused while pending). RateService in src/rates.ts passes TEN_MINUTES to AsyncCache and needs no change.",
+    "stack": "TypeScript (.ts files, ESM, \"type\": \"module\"), Node built-in node:test runner. Tests import .ts directly.",
+    "installCommand": null,
+    "testCommand": "npm test",
+    "likelyFiles": [
+     "src/cache.ts",
+     "src/rates.ts",
+     "test/rates.test.ts"
+    ],
+    "risks": [
+     "Deleting the entry on rejection must check identity, so a newer entry isn't removed by an older failed load.",
+     "Keep the in-flight sharing: concurrent callers during a pending load must still get the same promise.",
+     "Existing test 'keeps a rate for ten minutes' uses a fake clock; the new behaviour should not break it.",
+     "Tests for the failure path need a provider that rejects once and then succeeds; no such test exists yet.",
+     "Synchronous throws from load() are not caught by a .catch on the promise; consider wrapping it."
+    ]
+   },
+   "message": "# The job\nThe price page stays broken after a short outage\n\nWhen the rate provider has a short problem, our price page shows an error for ten minutes. The provider is usually back after a few seconds.\n\nA failed load must not be remembered: the next request has to try again. Two things must stay as they are. A good rate is still kept for ten minutes. Requests that come in at the same time still share one load, because the provider blocks us if we ask too often.\n\n# Brief\nA scout looked at the repo first. It can be wrong, so check what you use.\n- Summary: A failed provider load is cached for ten minutes. The bug is in AsyncCache.get in src/cache.ts: it stores the load promise with a ten-minute expiry before knowing whether it succeeds, so a rejected promise is returned until expiry. Fix: when the promise rejects, delete the entry (only if it is still the same entry), so the next call retries. Keep the ten-minute expiry for successful rates and keep sharing in-flight loads (the stored promise is reused while pending). RateService in src/rates.ts passes TEN_MINUTES to AsyncCache and needs no change.\n- Stack: TypeScript (.ts files, ESM, \"type\": \"module\"), Node built-in node:test runner. Tests import .ts directly.\n- Tests: npm test\n- Likely files: src/cache.ts, src/rates.ts, test/rates.test.ts\n- Risk: Deleting the entry on rejection must check identity, so a newer entry isn't removed by an older failed load.\n- Risk: Keep the in-flight sharing: concurrent callers during a pending load must still get the same promise.\n- Risk: Existing test 'keeps a rate for ten minutes' uses a fake clock; the new behaviour should not break it.\n- Risk: Tests for the failure path need a provider that rejects once and then succeeds; no such test exists yet.\n- Risk: Synchronous throws from load() are not caught by a .catch on the promise; consider wrapping it.\n\n# Likely files, as read_file shows them\n## src/cache.ts\n1\ttype Entry<T> = { value: Promise<T>; expires: number };\n2\t\n3\t/** Remembers the results of slow loads for a while. */\n4\texport class AsyncCache<T> {\n5\t  readonly #entries = new Map<string, Entry<T>>();\n6\t  readonly #keepMs: number;\n7\t  readonly #now: () => number;\n8\t\n9\t  constructor(keepMs: number, now: () => number = Date.now) {\n10\t    this.#keepMs = keepMs;\n11\t    this.#now = now;\n12\t  }\n13\t\n14\t  get(key: string, load: () => Promise<T>): Promise<T> {\n15\t    const entry = this.#entries.get(key);\n16\t    if (entry && entry.expires > this.#now()) return entry.value;\n17\t    const value = load();\n18\t    this.#entries.set(key, { value, expires: this.#now() + this.#keepMs });\n19\t    return value;\n20\t  }\n21\t}\n\n\n## src/rates.ts\n1\timport { AsyncCache } from './cache.ts';\n2\t\n3\texport type Provider = (from: string, to: string) => Promise<number>;\n4\t\n5\tconst TEN_MINUTES = 10 * 60_000;\n6\t\n7\texport class RateService {\n8\t  readonly #provider: Provider;\n9\t  readonly #cache: AsyncCache<number>;\n10\t\n11\t  constructor(provider: Provider, now: () => number = Date.now) {\n12\t    this.#provider = provider;\n13\t    this.#cache = new AsyncCache(TEN_MINUTES, now);\n14\t  }\n15\t\n16\t  async convert(cents: number, from: string, to: string): Promise<number> {\n17\t    if (from === to) return cents;\n18\t    const rate = await this.#cache.get(`${from}/${to}`, () => this.#provider(from, to));\n19\t    return Math.round(cents * rate);\n20\t  }\n21\t}\n\n\n## test/rates.test.ts\n1\timport assert from 'node:assert/strict';\n2\timport { test } from 'node:test';\n3\timport { RateService } from '../src/rates.ts';\n4\t\n5\ttest('converts with the rate from the provider', async () => {\n6\t  const service = new RateService(async () => 1.1);\n7\t  assert.equal(await service.convert(1000, 'EUR', 'USD'), 1100);\n8\t  assert.equal(await service.convert(1000, 'EUR', 'EUR'), 1000);\n9\t});\n10\t\n11\ttest('keeps a rate for ten minutes', async () => {\n12\t  let now = 0;\n13\t  let calls = 0;\n14\t  const service = new RateService(async () => ++calls, () => now);\n15\t  assert.equal(await service.convert(100, 'EUR', 'USD'), 100);\n16\t  now = 10 * 60_000 - 1;\n17\t  assert.equal(await service.convert(100, 'EUR', 'USD'), 100);\n18\t  now = 10 * 60_000;\n19\t  assert.equal(await service.convert(100, 'EUR', 'USD'), 200);\n20\t});\n",
+   "scouted": true,
+   "bids": [
+    {
+     "model": "deepseek/deepseek-v4.1-flash-1214",
+     "name": "DeepSeek Flash",
+     "voice": "brisk",
+     "prices": {
+      "input": 20000,
+      "output": 100000,
+      "cacheRead": 18000,
+      "cacheWrite": null,
+      "raised": []
+     },
+     "calibration": {
+      "low": 0.7,
+      "high": 1.6
+     },
+     "startBytes": 9835,
+     "items": [
+      {
+       "id": "fix-cache-rejection",
+       "title": "Evict failed loads from AsyncCache and wrap synchronous throws",
+       "kind": "core",
+       "steps": 5,
+       "outputTokens": 300
+      },
+      {
+       "id": "retry-tests",
+       "title": "Add tests for retry after a failed load and shared in-flight loads",
+       "kind": "tests",
+       "steps": 3,
+       "outputTokens": 500
+      },
+      {
+       "id": "cache-docs",
+       "title": "Document the success-only caching behaviour with a short comment",
+       "kind": "docs",
+       "steps": 1,
+       "outputTokens": 80
+      }
+     ],
+     "approach": "In src/cache.ts, keep storing the load promise as-is (so pending callers share one load and successful values keep the ten-minute expiry), but attach a rejection handler that deletes the entry only when the stored value is still the same promise; also wrap the load() call so a synchronous throw becomes a rejection handled the same way. Then verify existing and new tests with `npm test`.",
+     "risk": "low"
+    },
+    {
+     "model": "openai/gpt-6.1-terra",
+     "name": "GPT-6.1 Terra",
+     "voice": "plain",
+     "prices": {
+      "input": 1000000,
+      "output": 5000000,
+      "cacheRead": 50000,
+      "cacheWrite": 1250000,
+      "raised": [
+       {
+        "from": 272000,
+        "input": 2000000,
+        "output": 7500000,
+        "cacheRead": 100000,
+        "cacheWrite": 2500000
+       }
+      ]
+     },
+     "calibration": {
+      "low": 0.7,
+      "high": 1.6
+     },
+     "startBytes": 9557,
+     "items": [
+      {
+       "id": "fix-failed-load-cache",
+       "title": "Fix eviction of failed cache loads",
+       "kind": "core",
+       "steps": 5,
+       "outputTokens": 700
+      },
+      {
+       "id": "test-cache-failures",
+       "title": "Add tests for retries and concurrent loads",
+       "kind": "tests",
+       "steps": 3,
+       "outputTokens": 1500
+      }
+     ],
+     "approach": "Inspect the cache and rate service, then evict failed loads only when the cached entry is still the same one, preserving successful expiry and in-flight sharing. Check synchronous failures as well and run the existing tests.",
+     "risk": "low"
+    },
+    {
+     "model": "anthropic/claude-sonnet-5.6",
+     "name": "Claude Sonnet",
+     "voice": "careful",
+     "prices": {
+      "input": 2000000,
+      "output": 10000000,
+      "cacheRead": 100000,
+      "cacheWrite": 2500000,
+      "raised": []
+     },
+     "calibration": {
+      "low": 0.7,
+      "high": 1.6
+     },
+     "startBytes": 9569,
+     "items": [
+      {
+       "id": "no-cache-failures",
+       "title": "Stop caching failed rate loads",
+       "kind": "core",
+       "steps": 4,
+       "outputTokens": 600
+      },
+      {
+       "id": "failure-tests",
+       "title": "Add tests for retry after failure and shared in-flight loads",
+       "kind": "tests",
+       "steps": 2,
+       "outputTokens": 800
+      }
+     ],
+     "approach": "In AsyncCache.get, remove the cache entry when its load rejects, but only if it is still the same entry. Pending loads stay shared and good rates are still kept for ten minutes.",
+     "risk": "low"
+    }
+   ],
+   "noBid": [],
+   "spent": 10078
+  }
+ },
+ "runs": {
+  "ts-stuck-error full": {
+   "model": "openai/gpt-6.1-terra",
+   "name": "GPT-6.1 Terra",
+   "items": [
+    {
+     "title": "Fix eviction of failed cache loads",
+     "kind": "core",
+     "status": "done"
+    },
+    {
+     "title": "Add tests for retries and concurrent loads",
+     "kind": "tests",
+     "status": "done"
+    }
+   ],
+   "dropped": [],
+   "quote": {
+    "low": 33547,
+    "mid": 47924,
+    "high": 76679,
+    "limit": 92111
+   },
+   "prices": {
+    "input": 1000000,
+    "output": 5000000,
+    "cacheRead": 50000,
+    "cacheWrite": 1250000,
+    "raised": [
+     {
+      "from": 272000,
+      "input": 2000000,
+      "output": 7500000,
+      "cacheRead": 100000,
+      "cacheWrite": 2500000
+     }
+    ]
+   },
+   "spent": 11776,
+   "steps": 7,
+   "endedEarly": null,
+   "wrapUp": false,
+   "misses": 0,
+   "own": {
+    "before": true,
+    "after": true
+   },
+   "hidden": {
+    "passed": 5,
+    "total": 5,
+    "failed": []
+   },
+   "passed": true,
+   "tools": {
+    "search": 1,
+    "list_files": 1,
+    "read_file": 4,
+    "edit_file": 3,
+    "run_command": 1,
+    "finish": 1
+   },
+   "seconds": 24,
+   "patch": "diff --git a/src/cache.ts b/src/cache.ts\nindex a598356..fc4caa5 100644\n--- a/src/cache.ts\n+++ b/src/cache.ts\n@@ -14,7 +14,10 @@ export class AsyncCache<T> {\n   get(key: string, load: () => Promise<T>): Promise<T> {\n     const entry = this.#entries.get(key);\n     if (entry && entry.expires > this.#now()) return entry.value;\n-    const value = load();\n+    const value = load().catch((error) => {\n+      if (this.#entries.get(key)?.value === value) this.#entries.delete(key);\n+      throw error;\n+    });\n     this.#entries.set(key, { value, expires: this.#now() + this.#keepMs });\n     return value;\n   }\ndiff --git a/test/rates.test.ts b/test/rates.test.ts\nindex 775ac7a..d591d07 100644\n--- a/test/rates.test.ts\n+++ b/test/rates.test.ts\n@@ -1,6 +1,7 @@\n import assert from 'node:assert/strict';\n import { test } from 'node:test';\n import { RateService } from '../src/rates.ts';\n+import { AsyncCache } from '../src/cache.ts';\n \n test('converts with the rate from the provider', async () => {\n   const service = new RateService(async () => 1.1);\n@@ -18,3 +19,47 @@ test('keeps a rate for ten minutes', async () => {\n   now = 10 * 60_000;\n   assert.equal(await service.convert(100, 'EUR', 'USD'), 200);\n });\n+\n+test('shares a failed load and retries on the next request', async () => {\n+  let calls = 0;\n+  let rejectLoad: (error: Error) => void = () => {};\n+  const service = new RateService(() => {\n+    calls++;\n+    if (calls === 1) return new Promise((_, reject) => { rejectLoad = reject; });\n+    return Promise.resolve(1.2);\n+  });\n+  const first = service.convert(100, 'EUR', 'USD');\n+  const second = service.convert(200, 'EUR', 'USD');\n+  assert.equal(calls, 1);\n+  const failure = new Error('provider unavailable');\n+  rejectLoad(failure);\n+  await Promise.all([assert.rejects(first, failure), assert.rejects(second, failure)]);\n+  assert.equal(await service.convert(100, 'EUR', 'USD'), 120);\n+  assert.equal(await service.convert(200, 'EUR', 'USD'), 240);\n+  assert.equal(calls, 2);\n+});\n+\n+test('an older failed load does not evict a newer entry', async () => {\n+  let now = 0;\n+  let rejectLoad: (error: Error) => void = () => {};\n+  const cache = new AsyncCache<number>(10, () => now);\n+  const first = cache.get('rate', () => new Promise((_, reject) => { rejectLoad = reject; }));\n+  assert.equal(cache.get('rate', () => Promise.resolve(99)), first);\n+  now = 10;\n+  const newer = cache.get('rate', () => Promise.resolve(2));\n+  rejectLoad(new Error('old failure'));\n+  await assert.rejects(first, /old failure/);\n+  assert.equal(cache.get('rate', () => Promise.resolve(99)), newer);\n+  assert.equal(await newer, 2);\n+});\n+\n+test('a synchronous provider failure can be retried', async () => {\n+  let calls = 0;\n+  const service = new RateService(() => {\n+    if (++calls === 1) throw new Error('provider unavailable');\n+    return Promise.resolve(1.2);\n+  });\n+  await assert.rejects(service.convert(100, 'EUR', 'USD'), /provider unavailable/);\n+  assert.equal(await service.convert(100, 'EUR', 'USD'), 120);\n+  assert.equal(calls, 2);\n+});\n"
+  },
+  "py-markdown-tables full": {
+   "model": "openai/gpt-6.1-terra",
+   "name": "GPT-6.1 Terra",
+   "items": [
+    {
+     "title": "Add table support to the Markdown converter",
+     "kind": "core",
+     "status": "done"
+    },
+    {
+     "title": "Add regression tests for table parsing and rendering",
+     "kind": "tests",
+     "status": "done"
+    },
+    {
+     "title": "Document supported table syntax",
+     "kind": "docs",
+     "status": "done"
+    }
+   ],
+   "dropped": [],
+   "quote": {
+    "low": 46669,
+    "mid": 66670,
+    "high": 106672,
+    "limit": 121492
+   },
+   "prices": {
+    "input": 1000000,
+    "output": 5000000,
+    "cacheRead": 50000,
+    "cacheWrite": 1250000,
+    "raised": [
+     {
+      "from": 272000,
+      "input": 2000000,
+      "output": 7500000,
+      "cacheRead": 100000,
+      "cacheWrite": 2500000
+     }
+    ]
+   },
+   "spent": 16335,
+   "steps": 7,
+   "endedEarly": null,
+   "wrapUp": false,
+   "misses": 0,
+   "own": {
+    "before": true,
+    "after": true
+   },
+   "hidden": {
+    "passed": 8,
+    "total": 8,
+    "failed": []
+   },
+   "passed": true,
+   "tools": {
+    "read_file": 3,
+    "list_files": 1,
+    "edit_file": 3,
+    "write_file": 1,
+    "run_command": 1,
+    "finish": 1
+   },
+   "seconds": 34,
+   "patch": "diff --git a/README.md b/README.md\nindex fdae9c1..25bce2d 100644\n--- a/README.md\n+++ b/README.md\n@@ -2,4 +2,12 @@\n \n A small converter for our help pages. Blocks are separated by empty lines. It knows headings, paragraphs, **bold** and `code`.\n \n+Tables have a header followed by a separator row of dashes, with the same number of cells. Outer pipes are optional. Colons at the left, right, or both ends of a separator cell align that column; no colon leaves it unstyled. Use `\\|` for a literal pipe in a cell. Bold, code, and HTML escaping work in cells. Short rows are padded with empty cells and extra cells are ignored.\n+\n+```markdown\n+| Name | Price |\n+|:-----|------:|\n+| Tea  | 3     |\n+```\n+\n Run the tests with `python3 -m pytest -q`.\ndiff --git a/docs/markdown.py b/docs/markdown.py\nindex f670c3b..5c389e1 100644\n--- a/docs/markdown.py\n+++ b/docs/markdown.py\n@@ -12,9 +12,61 @@ def _block(block: str) -> str:\n     if heading:\n         level = len(heading[1])\n         return f\"<h{level}>{_inline(heading[2])}</h{level}>\"\n+    lines = block.split(\"\\n\")\n+    if len(lines) >= 2:\n+        header = _table_cells(lines[0])\n+        separators = _table_cells(lines[1])\n+        if separators and len(header) == len(separators) and all(\n+            re.fullmatch(r\":?-+:?\", cell) for cell in separators\n+        ):\n+            alignments = []\n+            for cell in separators:\n+                if cell.startswith(\":\") and cell.endswith(\":\"):\n+                    alignments.append(\"center\")\n+                elif cell.startswith(\":\"):\n+                    alignments.append(\"left\")\n+                elif cell.endswith(\":\"):\n+                    alignments.append(\"right\")\n+                else:\n+                    alignments.append(None)\n+\n+            def row(cells, tag):\n+                cells = (cells + [\"\"] * len(header))[:len(header)]\n+                rendered = []\n+                for cell, alignment in zip(cells, alignments):\n+                    style = f' style=\"text-align:{alignment}\"' if alignment else \"\"\n+                    rendered.append(f\"<{tag}{style}>{_inline(cell)}</{tag}>\")\n+                return \"<tr>\" + \"\".join(rendered) + \"</tr>\"\n+\n+            rows = [row(header, \"th\")]\n+            rows.extend(row(_table_cells(line), \"td\") for line in lines[2:])\n+            return \"<table>\\n\" + \"\\n\".join(rows) + \"\\n</table>\"\n     return f\"<p>{_inline(block)}</p>\"\n \n \n+def _table_cells(line: str) -> list[str]:\n+    line = line.strip()\n+    cells = [\"\"]\n+    delimiters = []\n+    i = 0\n+    while i < len(line):\n+        if line[i:i + 2] == r\"\\|\":\n+            cells[-1] += \"|\"\n+            i += 2\n+        elif line[i] == \"|\":\n+            delimiters.append(i)\n+            cells.append(\"\")\n+            i += 1\n+        else:\n+            cells[-1] += line[i]\n+            i += 1\n+    if delimiters and delimiters[0] == 0:\n+        cells.pop(0)\n+    if delimiters and delimiters[-1] == len(line) - 1:\n+        cells.pop()\n+    return [cell.strip() for cell in cells]\n+\n+\n def _inline(text: str) -> str:\n     text = html.escape(text, quote=False)\n     text = re.sub(r\"\\*\\*(.+?)\\*\\*\", r\"<strong>\\1</strong>\", text)\ndiff --git a/tests/test_markdown.py b/tests/test_markdown.py\nindex b007415..7aa0cdd 100644\n--- a/tests/test_markdown.py\n+++ b/tests/test_markdown.py\n@@ -9,3 +9,44 @@ def test_headings_and_paragraphs():\n \n def test_escapes_html():\n     assert to_html(\"a < b & c\") == \"<p>a &lt; b &amp; c</p>\"\n+\n+\n+def test_table_alignment_and_inline_formatting():\n+    assert to_html(\n+        \"| Name | Price | Other | Plain |\\n\"\n+        \"|:-----|------:|:---:|---|\\n\"\n+        \"| **Tea** | `3` | <& | yes |\"\n+    ) == (\n+        '<table>\\n<tr><th style=\"text-align:left\">Name</th>'\n+        '<th style=\"text-align:right\">Price</th>'\n+        '<th style=\"text-align:center\">Other</th><th>Plain</th></tr>\\n'\n+        '<tr><td style=\"text-align:left\"><strong>Tea</strong></td>'\n+        '<td style=\"text-align:right\"><code>3</code></td>'\n+        '<td style=\"text-align:center\">&lt;&amp;</td><td>yes</td></tr>\\n</table>'\n+    )\n+\n+\n+def test_table_optional_pipes_escaped_pipes_and_row_lengths():\n+    assert to_html(\n+        \"A\\\\|B | C | D\\n--- | --- | ---\\n\"\n+        \"one | two\\n| three | four | five | discarded |\\n\"\n+        \"end\\\\| | **x\\\\|y** | `a\\\\|b`\"\n+    ) == (\n+        \"<table>\\n<tr><th>A|B</th><th>C</th><th>D</th></tr>\\n\"\n+        \"<tr><td>one</td><td>two</td><td></td></tr>\\n\"\n+        \"<tr><td>three</td><td>four</td><td>five</td></tr>\\n\"\n+        \"<tr><td>end|</td><td><strong>x|y</strong></td><td><code>a|b</code></td></tr>\\n\"\n+        \"</table>\"\n+    )\n+\n+\n+def test_invalid_table_separator_stays_paragraph():\n+    for text in (\"a | b\\n---\", \"a | b\\n--- | -x-\", \"a | b\\n--- | :\", \"|\\n|\"):\n+        assert to_html(text) == f\"<p>{text}</p>\"\n+\n+\n+def test_single_column_table_and_separate_blocks():\n+    assert to_html(\"# Title\\n\\nName\\n:--\\nTea\\n\\nAfter\") == (\n+        '<h1>Title</h1>\\n<table>\\n<tr><th style=\"text-align:left\">Name</th></tr>\\n'\n+        '<tr><td style=\"text-align:left\">Tea</td></tr>\\n</table>\\n<p>After</p>'\n+    )\n"
+  },
+  "ts-stuck-error haggled": {
+   "model": "openai/gpt-6.1-terra",
+   "name": "GPT-6.1 Terra",
+   "items": [
+    {
+     "title": "Fix eviction of failed cache loads",
+     "kind": "core",
+     "status": "done"
+    }
+   ],
+   "dropped": [
+    {
+     "title": "Add tests for retries and concurrent loads",
+     "kind": "tests"
+    }
+   ],
+   "quote": {
+    "low": 18964,
+    "mid": 27091,
+    "high": 43346,
+    "limit": 54592
+   },
+   "prices": {
+    "input": 1000000,
+    "output": 5000000,
+    "cacheRead": 50000,
+    "cacheWrite": 1250000,
+    "raised": [
+     {
+      "from": 272000,
+      "input": 2000000,
+      "output": 7500000,
+      "cacheRead": 100000,
+      "cacheWrite": 2500000
+     }
+    ]
+   },
+   "spent": 6303,
+   "steps": 4,
+   "endedEarly": null,
+   "wrapUp": false,
+   "misses": 0,
+   "own": {
+    "before": true,
+    "after": true
+   },
+   "hidden": {
+    "passed": 5,
+    "total": 5,
+    "failed": []
+   },
+   "passed": true,
+   "tools": {
+    "search": 1,
+    "read_file": 4,
+    "edit_file": 1,
+    "run_command": 1,
+    "finish": 1
+   },
+   "seconds": 11,
+   "patch": "diff --git a/src/cache.ts b/src/cache.ts\nindex a598356..fc4caa5 100644\n--- a/src/cache.ts\n+++ b/src/cache.ts\n@@ -14,7 +14,10 @@ export class AsyncCache<T> {\n   get(key: string, load: () => Promise<T>): Promise<T> {\n     const entry = this.#entries.get(key);\n     if (entry && entry.expires > this.#now()) return entry.value;\n-    const value = load();\n+    const value = load().catch((error) => {\n+      if (this.#entries.get(key)?.value === value) this.#entries.delete(key);\n+      throw error;\n+    });\n     this.#entries.set(key, { value, expires: this.#now() + this.#keepMs });\n     return value;\n   }\n"
+  }
+ },
+ "open": {
+  "py-carriers full": {
+   "job": "5b489237",
+   "spent": 16569,
+   "reserved": 0
+  },
+  "py-markdown-tables haggled": {
+   "job": "0b9f116a",
+   "spent": 2818,
+   "reserved": 0
+  },
+  "ts-stuck-error cheapest": {
+   "job": "69a5aa9a",
+   "spent": 68,
+   "reserved": 0
+  }
+ },
+ "lost": 0,
+ "usage": {
+  "before": 0.001178122,
+  "after": null
+ }
+}

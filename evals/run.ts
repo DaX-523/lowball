@@ -132,7 +132,7 @@ const bidderFor = (lineup: Lineup, place: number): Bidder => {
 const isUnused = (data: Results) => paidFor(data) === 0 && Object.keys(data.runs).length === 0;
 
 /** Carries on with the newest results, if they belong to the same code and tasks. */
-async function openResults({ dev, only, again, resultsDir, connection, say, code = codeNow() }: EvalOptions, saved: ResultsFile[], tasks: Task[]) {
+async function openResults({ dev, only, again, home, resultsDir, connection, say, code = codeNow() }: EvalOptions, saved: ResultsFile[], tasks: Task[]) {
   if (!dev && !code.clean) throw new Error('Commit the code and the tasks first. Otherwise nobody can tell what the results belong to.');
   const last = saved.at(-1);
   const ids = tasks.map((task) => task.id);
@@ -147,10 +147,12 @@ async function openResults({ dev, only, again, resultsDir, connection, say, code
   // A start that was refused before anything was paid leaves nothing to keep.
   const fresh = new ResultsFile(last && isUnused(last.data) ? last.file : nextFile(resultsDir, dev), {
     dev, startedAt: new Date().toISOString(), finishedAt: null, code: code.code, commit: code.commit, tasks: ids,
-    replaces: last && again && !isUnused(last.data) ? { file: path.basename(last.file), why: again } : null,
+    replaces: last && again && !isUnused(last.data) ? { file: path.basename(last.file), done: Object.keys(last.data.runs).length, why: again } : null,
     quotes: {}, runs: {}, open: {}, lost: 0, usage: { before: await keyUsage(connection), after: null },
   });
   fresh.save();
+  // Unfinished jobs of the older results never go on. What they cost still counts.
+  if (fresh.data.replaces) for (const { job } of Object.values(last!.data.open)) await undoJob(job, home).catch(() => {});
   say(`New results in ${path.basename(fresh.file)}${only ? `, for ${ids.join(', ')}` : ''}.`);
   return { data: fresh.data, save: () => fresh.save() };
 }
@@ -355,6 +357,7 @@ async function doDeal(context: Context, task: Task, mode: Mode, choice: Choice, 
       },
       onEvent: (event) => {
         if (event.type === 'wrap_up') wrapUp = true;
+        if (event.type === 'waiting') context.say(`${task.id}, ${mode}: waiting ${event.seconds} seconds. ${event.why}`);
         if (event.type !== 'meter') return;
         now.spent = event.spent;
         now.reserved = event.reserved;

@@ -65,6 +65,23 @@ describe('a busy provider', () => {
     expect(result).toMatchObject({ kind: 'busy', why: expect.stringMatching(/^Your limit for free requests is reached. It starts again at \d{4}-/) });
   });
 
+  it('waits when a limit on requests starts again within a minute, also for a paid model', async () => {
+    for (const free of [true, false]) {
+      const soon = busy(ID, { 'x-ratelimit-reset': String(Date.now() + 1_500) });
+      const { result, tries, waits, took, meter } = await call([soon, good], { free });
+      expect([result.kind, tries, waits]).toEqual(['reply', 2, [2]]);
+      expect(took).toBeGreaterThanOrEqual(1_300);
+      expect(meter.misses).toEqual([]);
+    }
+  });
+
+  it('says what OpenRouter said, and does not call a limit of a paid model a free one', async () => {
+    const late = busy(ID, { 'x-ratelimit-reset': String(Date.now() + 600_000) });
+    const { result, tries } = await call([late, good], { free: false });
+    expect(tries).toBe(1);
+    expect(result).toMatchObject({ kind: 'busy', stuck: true, why: expect.stringMatching(/^A limit on requests is reached\. .* \(\[Test\] Provider returned error\)$/) });
+  });
+
   it('replays the real refusal that OpenRouter sends when the free requests of the day are gone', async () => {
     const [refusal] = recording('daily-limit');
     const { result, tries } = await call([{ ...refusal!, model: ID, headers: { 'x-ratelimit-reset': String(Date.now() + 3_600_000) } }, good]);

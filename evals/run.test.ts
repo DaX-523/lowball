@@ -242,6 +242,31 @@ describe.concurrent('the evals', () => {
     expect(said.at(-1)).toContain('over the limit');
   });
 
+  it('wait out a short limit on requests in the middle of a job', async () => {
+    let refused = 0;
+    const world = provider({ kinds: ['core'], before: ({ role, turn, model }) => (role === 'work' && turn === 1 && model === middle && refused++ === 0
+      ? Response.json({ error: { code: 429, message: 'Rate limit exceeded' } }, { status: 429, headers: { 'x-ratelimit-reset': String(Date.now() + 1_200) } }) : undefined) });
+    const { run, results, said } = setup(world.fetch);
+    expect(await run()).toBe(true);
+    expect(refused).toBe(2);
+    expect(said.join()).toMatch(/full: waiting [12] seconds\. A limit on requests is reached\. .*\(Rate limit exceeded\)/);
+    expect(paidFor(results())).toBe(world.charged());
+  });
+
+  it('leave nothing behind from a start that is replaced', async () => {
+    let credit = false;
+    const world = provider({ kinds: ['core'], before: ({ role, turn }) => (!credit && role === 'work' && turn === 1 ? refuse(402, 'Insufficient credits') : undefined) });
+    const { run, results, left, options } = setup(world.fetch);
+    expect(await run()).toBe(false);
+    expect(left().length).toBeGreaterThan(0);
+    credit = true;
+    expect(await run({ again: 'a test', code: { code: 'two', commit: 'def5678', clean: true } })).toBe(true);
+    expect(left()).toEqual([]);
+    // What the first start paid is still in its file.
+    expect(loadResults(options.resultsDir, false).reduce((sum, { data }) => sum + paidFor(data), 0)).toBe(world.charged());
+    expect(paidFor(results())).toBeLessThan(world.charged());
+  });
+
   it('do not mix the results of two versions of the code', async () => {
     const world = provider({ kinds: ['core'] });
     const { run, results, options } = setup(world.fetch);
@@ -250,7 +275,7 @@ describe.concurrent('the evals', () => {
     const code = { code: 'two', commit: 'def5678', clean: true };
     await expect(run({ code })).rejects.toThrow('have changed since run-1.json');
     expect(await run({ code, again: 'a bug in the meter was fixed' })).toBe(true);
-    expect(results()).toMatchObject({ commit: 'def5678', replaces: { file: 'run-1.json', why: 'a bug in the meter was fixed' } });
+    expect(results()).toMatchObject({ commit: 'def5678', replaces: { file: 'run-1.json', done: 3, why: 'a bug in the meter was fixed' } });
     expect(loadResults(options.resultsDir, false).length).toBe(2);
   });
 });

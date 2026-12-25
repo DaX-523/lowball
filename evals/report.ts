@@ -138,7 +138,7 @@ export function markdown(results: Results, file: string): string {
   };
   const { before, after } = results.usage;
   return [
-    ...(results.replaces ? [`All ${count} tasks were run again, because ${results.replaces.why}. The older results are in [${results.replaces.file}](evals/results/${results.replaces.file}).`, ''] : []),
+    ...(results.replaces ? [`All ${count} tasks were run again, because ${results.replaces.why}. The start before, with ${results.replaces.done} of ${count * MODES.length} runs done, is in [${results.replaces.file}](evals/results/${results.replaces.file}).`, ''] : []),
     row('', ...modes.map(({ mode }) => TITLES[mode])),
     row('---', '---', '---', '---'),
     across('Deal', ({ mode, names }) => `${names.join(', ') || 'nobody'}, ${DEALS[mode]}`),
