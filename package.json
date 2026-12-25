@@ -17,7 +17,9 @@
     "sample": "node samples/make.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p packages/core/tsconfig.json && tsc --noEmit -p packages/web/tsconfig.json",
     "test": "vitest run",
-    "evals:check": "node evals/check.ts"
+    "evals:check": "node evals/check.ts",
+    "evals": "node --env-file-if-exists=.env evals/run.ts",
+    "evals:readme": "node evals/report.ts"
   },
   "devDependencies": {
     "@types/dockerode": "^4.0.2",

@@ -1,13 +1,13 @@
 import type { JobEvent, JobState, NumberedEvent, TestReport } from '@lowball/core/events.ts';
 import { answer, MAX_OFFERS, type Choice } from '@lowball/core/haggle.ts';
 import { showExact, type Micros } from '@lowball/core/money.ts';
-import { plannedReply, price, type Kind } from '@lowball/core/pricing.ts';
+import { price, type Kind } from '@lowball/core/pricing.ts';
 import type { LoopEvent } from './agent/loop.ts';
 import { collectBids, plannedBidCost, QUOTE_LIMIT } from './bids.ts';
 import { loadCalibration } from './calibration.ts';
 import type { JobRow, Store } from './db.ts';
 import {
-  firstMessage, installPackages, prepareJob, reopenJob, undoJob, workOnDeal,
+  firstMessage, installPackages, makeDeal, prepareJob, reopenJob, undoJob, workOnDeal,
   type Deal, type JobResult, type PauseChoice, type Prepared, type TestRun,
 } from './jobs.ts';
 import { lineUp, lineUpOne, openModel, type Connection, type Lineup } from './models.ts';
@@ -135,12 +135,9 @@ export class Runner {
     }
     if (!choice) throw new NotNow('There is no such deal to take.');
     this.#keepCap(quoteCost + choice.quote.limit);
-    const bid = saved.bids.find((entry) => entry.model === choice.model)!;
-    const { model, name, items, removed, quote } = choice;
-    const notIncluded = removed.map((item) => item.title);
-    const deal: Deal = {
-      model, name, items, notIncluded, limit: quote.limit, quote, prices: bid.prices, replyTokens: plannedReply(items), task: saved.task!,
-    };
+    const deal = makeDeal(choice, saved.bids, saved.task!);
+    const { model, name, notIncluded } = deal;
+    const { items, quote } = choice;
     const agreed: JobEvent = { type: 'deal', model, name, items, notIncluded, limit: quote.limit, quote };
     const change = { saved: { deal }, money: { spent: 0, reserved: 0, limit: quote.limit } };
     const command = saved.brief?.installCommand;
@@ -304,7 +301,7 @@ export class Runner {
     });
     if (signal.aborted) return;
     spent += result.spent;
-    const failed = result.failed.map((entry) => ({ type: 'no_bid', ...entry }) as const);
+    const failed = result.failed.map(({ name, why }) => ({ type: 'no_bid', name, why }) as const);
     if (result.bids.length === 0) {
       this.#append(id, failed);
       return pauseWith('Nobody sent a bid.');

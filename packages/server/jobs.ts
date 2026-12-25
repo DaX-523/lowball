@@ -2,7 +2,8 @@ import type Docker from 'dockerode';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import type { Micros } from '@lowball/core/money.ts';
-import type { ModelPrices, Quote } from '@lowball/core/pricing.ts';
+import type { Choice, PricedBid } from '@lowball/core/haggle.ts';
+import { plannedReply, type ModelPrices, type Quote } from '@lowball/core/pricing.ts';
 import type { ModelMessage } from 'ai';
 import { anyOf } from './agent/call.ts';
 import { runLoop, type LoopEnd, type LoopEvent, type LoopResult, type PauseReason } from './agent/loop.ts';
@@ -44,6 +45,16 @@ export type Deal = {
   task: string;
 };
 
+/** What the user took: a whole bid, or the answer to an offer. `task` is the agent's first message. */
+export function makeDeal(choice: Choice, bids: PricedBid[], task: string): Deal {
+  const { model, name, items, removed, quote } = choice;
+  const bid = bids.find((entry) => entry.model === model)!;
+  return {
+    model, name, items, notIncluded: removed.map((item) => item.title),
+    limit: quote.limit, quote, prices: bid.prices, replyTokens: plannedReply(items), task,
+  };
+}
+
 export type JobEvent =
   | LoopEvent
   | { type: 'note'; text: string }
@@ -54,7 +65,7 @@ export type JobEvent =
 
 export type TestRun = { passed: boolean; result: CommandResult } | null;
 
-export type Pause = { reason: PauseReason; why?: string; short?: Micros; spent: Micros; limit: Micros };
+export type Pause = { reason: PauseReason; why?: string; stuck?: true; short?: Micros; spent: Micros; limit: Micros };
 /** `leave` ends `runDeal` without a result. The job can be carried on later, from its saved progress. */
 export type PauseChoice = { do: 'add'; amount: Micros } | { do: 'again' } | { do: 'stop' } | { do: 'leave' };
 

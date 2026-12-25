@@ -2,11 +2,11 @@ import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
 import { answer, MAX_OFFERS, type Choice } from '@lowball/core/haggle.ts';
 import { parseAmount, show, showExact, type Micros } from '@lowball/core/money.ts';
-import { plannedReply, price, type Kind, type Quote } from '@lowball/core/pricing.ts';
+import { price, type Kind, type Quote } from '@lowball/core/pricing.ts';
 import { collectBids, plannedBidCost, QUOTE_LIMIT, type BidResult } from './bids.ts';
 import { loadCalibration } from './calibration.ts';
 import {
-  firstMessage, prepareJob, runDeal, undoJob,
+  firstMessage, makeDeal, prepareJob, runDeal, undoJob,
   type Deal, type JobEvent, type JobResult, type Pause, type PauseChoice, type Prepared,
 } from './jobs.ts';
 import { lineUp, lineUpOne, openModel, type Connection, type Lineup, type Worker } from './models.ts';
@@ -200,12 +200,7 @@ async function agree(setup: Setup, prepared: Prepared, values: Values) {
 
   const choice = await haggle(io, screen, result.bids, spent, cap - spent);
   if (!choice) return { deal: null, commands, spent };
-  const bid = result.bids.find((entry) => entry.model === choice.model)!;
-  const deal: Deal = {
-    model: choice.model, name: choice.name, items: choice.items, notIncluded: choice.removed.map((item) => item.title),
-    limit: choice.quote.limit, quote: choice.quote, prices: bid.prices, replyTokens: plannedReply(choice.items), task,
-  };
-  return { deal, commands, spent };
+  return { deal: makeDeal(choice, result.bids, task), commands, spent };
 }
 
 async function scoutUntilDone(setup: Setup, { ws }: Prepared, sandbox: Sandbox, job: string, quoteLimit: Micros): Promise<{ brief: Brief; spent: Micros }> {

@@ -2,20 +2,28 @@ import * as fs from 'node:fs';
 import { z } from 'zod';
 import type { Connection } from './models.ts';
 
-const Key = z.object({
-  data: z.object({ free_model_daily_requests: z.object({ used: z.number(), limit: z.number(), remaining: z.number() }) }),
-});
+const Free = z.object({ data: z.object({ free_model_daily_requests: z.object({ used: z.number(), limit: z.number(), remaining: z.number() }) }) });
+const Usage = z.object({ data: z.object({ usage: z.number() }) });
 
 export type FreeRequests = { used: number; limit: number; remaining: number };
 
 /** How many free requests are left today. null if OpenRouter does not say. Asking is not a model call, so it uses none. */
-export async function freeRequests({ apiKey, fetch = globalThis.fetch }: Connection): Promise<FreeRequests | null> {
+export async function freeRequests(connection: Connection): Promise<FreeRequests | null> {
+  return (await aboutKey(connection, Free))?.data.free_model_daily_requests ?? null;
+}
+
+/** What OpenRouter has charged this key so far, in dollars. It is the check on our own meter. */
+export async function keyUsage(connection: Connection): Promise<number | null> {
+  return (await aboutKey(connection, Usage))?.data.usage ?? null;
+}
+
+async function aboutKey<T>({ apiKey, fetch = globalThis.fetch }: Connection, schema: z.ZodType<T>): Promise<T | null> {
   try {
     const response = await fetch('https://openrouter.ai/api/v1/key', {
       headers: { Authorization: `Bearer ${apiKey}` },
       signal: AbortSignal.timeout(10_000),
     });
-    return Key.parse(await response.json()).data.free_model_daily_requests;
+    return schema.parse(await response.json());
   } catch {
     return null;
   }

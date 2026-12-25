@@ -31,7 +31,8 @@ export type LoopEnd<R = FinishReport> =
   | { status: 'paused'; reason: 'repeat' | 'user' | 'restart' }
   /** `short` is what is missing for one more call. */
   | { status: 'paused'; reason: 'limit'; short: Micros }
-  | { status: 'paused'; reason: 'busy'; why: string }
+  /** `stuck`: trying again is no use until somebody does something, such as adding credit. */
+  | { status: 'paused'; reason: 'busy'; why: string; stuck?: true }
   | { status: 'failed'; error: string };
 
 /** What the loop says to the model. The scout and the bidders use the same loop with other words. */
@@ -104,7 +105,7 @@ export async function runLoop<R = FinishReport>(options: LoopOptions<R>): Promis
     const call = await callModel(callOptions, messages, prepare);
     if (call.kind === 'cancelled') return stop(stopped());
     if (call.kind === 'limit') return stop({ status: 'paused', reason: 'limit', short: options.meter.shortBy?.(messages) ?? 0 });
-    if (call.kind === 'busy') return stop({ status: 'paused', reason: 'busy', why: call.why });
+    if (call.kind === 'busy') return stop({ status: 'paused', reason: 'busy', why: call.why, ...(call.stuck && { stuck: true }) });
     if (call.kind === 'failed') return stop({ status: 'failed', error: call.why });
     const { reply, usage } = call;
     const n = ++steps;

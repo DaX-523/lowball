@@ -79,7 +79,8 @@ ${DATA_RULE}`;
 
 export type BidResult = {
   bids: Array<PricedBid & { approach: string; risk: Bid['risk'] }>;
-  failed: Array<{ name: string; why: string }>;
+  /** `busy`: the model could not answer at all, so asking again can help. */
+  failed: Array<{ model: string; name: string; why: string; busy: boolean; stuck: boolean }>;
   spent: Micros;
 };
 
@@ -140,7 +141,8 @@ export async function collectBids(options: {
         : end.status === 'paused' && end.reason === 'busy' ? end.why
         : end.status === 'paused' ? 'It used up its part of the money for bids.'
         : 'It did not send a bid that we can use.';
-      result.failed.push({ name: bidder.name, why });
+      const busy = end.status === 'paused' && end.reason === 'busy';
+      result.failed.push({ model: bidder.model, name: bidder.name, why, busy, stuck: busy && end.stuck === true });
       continue;
     }
     const { items, approach, risk } = end.report;
