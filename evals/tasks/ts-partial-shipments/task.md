@@ -8,7 +8,7 @@ needsTests: yes
 ---
 Today everything in an order has to leave in one parcel. The packers want to send a part now and the rest later.
 
-- `shipments.ship(orderId, lines)` takes an optional list of `{ sku, quantity }` and sends only these pieces. Without a list, everything that has not left yet goes into the parcel.
+- `shipments.ship(orderId, lines)` takes an optional list of `{ sku, quantity }` and sends only these pieces. Without a list, everything that has not left yet goes into the parcel. The HTTP route stays as it is: it never sends a list.
 - There is a new order status, `partly_shipped`. A packed order gets it when a part has left and something is still open. When the last piece has left, the order becomes `shipped`. Calling `ship` for a `partly_shipped` order sends more of it.
 - A `partly_shipped` order cannot be cancelled.
 - An order becomes `delivered` when everything has left and every parcel has arrived. A parcel can arrive while other pieces are still here. Then the status stays as it is.

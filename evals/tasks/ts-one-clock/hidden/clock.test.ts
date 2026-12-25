@@ -98,7 +98,8 @@ test('the other options still work', () => {
 
 test('no other file asks the computer for the time', () => {
   const src = new URL('../src/', import.meta.url);
-  const guilty = readdirSync(src).filter((name) => {
+  const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.ts'));
+  const guilty = files.filter((name) => {
     const code = readFileSync(new URL(name, src), 'utf8').replaceAll(/\/\*.*?\*\/|\/\/[^\n]*/gs, '');
     return /new Date\(\s*\)/.test(code) || (name !== 'depot.ts' && /Date\.now/.test(code));
   });

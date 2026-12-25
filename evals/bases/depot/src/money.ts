@@ -1,4 +1,4 @@
-/** Money is a whole number of cents. Nothing outside this file may round. */
+/** Money is a whole number of cents. Only this file and `refunds.ts` may round. */
 export type Cents = number;
 
 export function assertCents(amount: number, what = 'amount'): Cents {

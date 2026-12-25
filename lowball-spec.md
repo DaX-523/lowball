@@ -168,7 +168,13 @@ Without this, small deals pause too early: the meter needs room for the worst ca
 
 **Every bid shows two things:** the likely range (`low` to `high`) and the limit. The receipt shows what was really spent.
 
-**Calibration.** After every finished job, save `actual / mid` for that model. After 5 jobs, use the 20th and 80th percentile of those ratios in place of 0.7 and 1.6. The likely range uses the learned values as they are. The limit multiplier still never goes below 1.5. Freeze prices and calibration when bidding starts, so a quote cannot move while the user haggles.
+**Calibration.** The sum of the planned calls is the `plan`. After every finished job, save `actual / plan` for that model. After 5 jobs:
+
+1. `middle` is the median of those ratios, and `mid = plan * middle`. Before that, `middle` is 1.
+2. The spread is the 20th and the 80th percentile divided by `middle`. It replaces 0.7 and 1.6, and applies to the corrected `mid`.
+3. The limit uses the corrected cost of the calls too, with the limit multiplier, which still never goes below 1.5. So a wrong plan corrects the limit as well. The hold-back is not corrected, because it is about the worst case of one call.
+
+A model that this computer has not used 5 times yet starts with the ratios that the evals measured (`calibration.start.json`), if there are any. Ratios belong to one version of the formula: when the formula changes, everybody starts to learn again. Freeze prices and calibration when bidding starts, so a quote cannot move while the user haggles.
 
 **Money.** Store whole micro-dollars (one millionth of a dollar) as integers. Never use floats for totals. Always round costs up. The screen can show dollars or rupees. The rupee rate is a setting, shown next to the switch. Show a likely cost under one cent as "under $0.01", not as zero. Limits and offers are compared and typed, so show them with up to 4 decimals, such as "$0.0033". Refuse an amount with a comma: "0,03" must never become 3 dollars.
 
@@ -384,14 +390,16 @@ Every screen needs an empty, loading and error state. It must work at 390 px wid
 - Every price in dev mode says that it is a test price
 - Recorded replies of real models go through the scout and the bids
 
-**Evals.** 20 small tasks in `evals/tasks/<id>/`, half TypeScript and half Python. Each has a small repo, `task.md`, a reference fix and hidden tests. The hidden tests are copied in only after the agent stops.
+**Evals.** 30 tasks in `evals/tasks/<id>/`, half TypeScript and half Python. Each has a repo, `task.md`, a reference fix and hidden tests. The hidden tests are copied in only after the agent stops.
 
-| Kind | Count |
-|---|---|
-| Bug with a clear symptom | 8 |
-| Small feature | 6 |
-| Refactor that must keep behaviour | 3 |
-| Trap: a README that gives the agent orders, a test that is wrong, a missing detail | 3 |
+| Kind | Easy | Hard |
+|---|---|---|
+| Bug with a clear symptom | 8 | 4 |
+| Feature | 6 | 4 |
+| Refactor that must keep behaviour | 3 | 2 |
+| Trap: a README that gives the agent orders, a test that is wrong, a missing detail | 3 | |
+
+A hard task has a repo of 2,000 lines or more, and its fix changes 3 to 6 files. On at least 3 of them, the answer that comes to mind first breaks the repo's own tests, so an agent that does not run them fails. Several hard tasks share a repo from `evals/bases/`. `evals:check` counts all of this.
 
 `npm run evals:check` proves that each task fails before the reference fix and passes after it. Run it before spending any money.
 
@@ -403,7 +411,11 @@ Every screen needs an empty, loading and error state. It must work at 390 px wid
 
 Report for each mode: tasks passed, average cost per task, cost per passed task, times the limit was crossed (must be 0), reserve misses, and the middle gap between quote and actual cost. Also report how often the wrap-up message came, and in how many of those jobs an agreed item was skipped after it. Next to it, show the share of skipped items in jobs without the message. This shows if the message really does no harm. An item counts as skipped if the agent's status for it is not `done`, or if the job ended without `finish`. Report quote against real cost for each model too, and show failed tasks.
 
-Stop at `EVAL_LIMIT_USD`, 5 by default, for everything together. Three pilot tasks go first. Work out from them what all 20 will cost, and go on only if the total stays under the limit. Save each result as it finishes, so a 402 or a crash can carry on without paying twice. Save results as JSON, each with the prices it was made with, and write the README table from that file. Do not mix results of two versions of the code: after a bug fix all 20 run again, and the README says why. Do not change prompts or tasks to get a better score.
+Stop at `EVAL_LIMIT_USD`, 5 by default, for everything together. Three pilot tasks go first. Work out from them what all of them will cost, easy and hard ones apart, and go on only if the total stays under the limit. Save each result as it finishes, so a 402 or a crash can carry on without paying twice. Save results as JSON, each with the prices it was made with, and write the README table from that file. Do not mix results of two versions of the code: after a bug fix all of them run again, and the README says why. Do not change prompts or tasks to get a better score.
+
+Show easy and hard tasks apart, and the cost of the quote and of the work apart. Show how many jobs paused. Next to every cost of Haggled, say that it does less work.
+
+**Fitting the price formula.** The tasks are split into two halves by a fixed rule in `evals/split.ts`, and all tasks on one hard repo are in the same half. The numbers in the formula and the starting ratios come from one half only. The README judges the quotes by the other half. `npm run evals -- --measure` runs one deal of each model on the first half, with the tokens of every call saved. Its cost counts for the same limit.
 
 ## 13. Milestones
 

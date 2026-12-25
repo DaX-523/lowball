@@ -39,7 +39,7 @@ python3 -m minisql.shell
 
 ## Rules
 
-- **NULL means that nobody knows.** A comparison with NULL gives NULL, and so does NOT NULL. A row only stays if its condition is TRUE. Functions such as `COUNT(x)` and `AVG(x)` leave out NULL, and `COUNT(*)` counts rows. In `GROUP BY`, `DISTINCT` and `ORDER BY` all NULLs belong together, and they come first.
+- **NULL means that nobody knows.** A comparison with NULL gives NULL, and so does NOT NULL. A row only stays if its condition is TRUE. Functions such as `COUNT(x)` and `AVG(x)` leave out NULL, and `COUNT(*)` counts rows. `x BETWEEN a AND b` means the same as `x >= a AND x <= b`, and FALSE AND NULL is FALSE. In `GROUP BY` and `DISTINCT` all NULLs belong together. `ORDER BY` puts them first, and with `DESC` last.
 - **An index or the optimizer never changes a result**, only the time it takes. `Database(optimized=False)` is there to compare.
 - A statement that fails changes nothing.
 - An error says what is wrong in plain words.

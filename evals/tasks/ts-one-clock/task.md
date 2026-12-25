@@ -5,7 +5,7 @@ language: typescript
 test: npm test
 base: depot
 ---
-Six files ask the computer for the time, so nobody can test what happens after 30 days. Change this:
+Five files ask the computer for the time, so nobody can test what happens after 30 days. Change this:
 
 - `new Depot({ now })` takes a function that returns the time in milliseconds. Without it, the depot uses `Date.now`.
 - Every time that the depot saves or compares comes from this function: on orders, parcels, returns, stock movements and in the audit log.

@@ -62,3 +62,28 @@ A fresh reviewer solved all 20 tasks a second way and ran the hidden tests on th
 | py-lost-cent | A wrong way to break ties was accepted | One more test |
 
 The reviewer also found things that a task asks for and no hidden test checks, such as adding a test, or changing the wrong visible test in py-wrong-test. These stay: hidden tests only measure if the code does what was asked.
+
+## Fixing the quotes, 25 Dec 2026
+
+The owner decided on 25 Dec 2026: correct the middle estimate first, then the range and the limit. Fit on one half of the tasks and judge by the other. Add 10 harder tasks. $5 stays the limit for all eval runs together.
+
+| Decision | Why | What the other way would be |
+|---|---|---|
+| The halves were fixed before anything was measured, and all tasks on one hard repo are in the same half | Otherwise the check would see a repo that the fit has seen | Split at random |
+| Several hard tasks share one repo of about 2,000 lines | 10 different repos of that size would mostly be filler | One repo for each task |
+| The hold-back in the limit is not corrected by calibration | It is about the worst case of one call. A model that is cheap on average can still send one long reply | Correct it too, and pause more often |
+| Ratios are saved with the version of the formula, and older ones are forgotten | A ratio to another plan means nothing | Mix them, and learn wrong numbers |
+| A model starts with what the evals measured, until this computer has 5 jobs of its own | The first quotes were the worst ones | Start from the plain formula |
+
+### Changes to the hard tasks before the first run
+
+A fresh reviewer solved all 10 tasks, passed all hidden tests at the first try, and found none unfair. For three bug tasks it had seen the fixed code in a sibling repo first, so there "first try" says little. No model had seen any of these tasks before these changes:
+
+| Task | What was wrong | Change |
+|---|---|---|
+| ts-one-clock | A folder inside `src/` crashed one test. The text said six files, and it is five | The test reads folders too, and the text says five |
+| py-null-comparisons | `30 BETWEEN 99 AND NULL` is FALSE in SQL. No text said so. A sentence about sorting NULL was wrong, and BETWEEN is only wrong without an index | The README and the text say it right |
+| ts-refund-too-much | The text said that the credit note was wrong in its own way. It only repeats the wrong formula. The README said that one file rounds, but refunds are rounded in another | Both corrected |
+| ts-partial-shipments | Nothing said what the HTTP route should do | The text says that it stays as it is |
+| py-unpaid-breaks | The text did not say what a break of "soon" in a CSV file is, or that a cent may be off. The reference fix failed on digits such as "²" | The text says both, and the fix is right |
+| py-pay-rules | The reference fix did not add the new file to the table in the README | It does now |

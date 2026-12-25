@@ -25,6 +25,6 @@ npm run depot -- demo.json report
 
 ## Rules
 
-- Money is in whole cents. Only `src/money.ts` rounds.
+- Money is in whole cents. Amounts are rounded in `src/money.ts`, and refunds in `src/refunds.ts`. Nothing else rounds.
 - A module never changes the data of another one. It calls it, or listens to an event.
 - Errors that a caller can fix are a `DepotError` with a code.

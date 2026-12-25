@@ -64,7 +64,7 @@ def _read_row(row):
 
 
 def _minutes(text):
-    if not text.isdigit():
+    if not text.isdecimal():
         raise RotaError(f'"{text}" is not a number of minutes')
     return int(text)
 
