@@ -65,7 +65,7 @@ async function job(options: {
   const model = new MockLanguageModelV4({
     doGenerate: async ({ prompt, maxOutputTokens }) => {
       const n = ++calls;
-      if (fail(n)) throw new APICallError({ message: 'busy', url: 'x', requestBodyValues: {}, statusCode: 503, isRetryable: true });
+      if (fail(n)) throw new APICallError({ message: 'busy', url: 'x', requestBodyValues: {}, statusCode: 502, isRetryable: true });
       const inputTokens = Math.ceil((JSON.stringify(prompt).length + 3_000) / tokenBytes);
       const outputTokens = output(n, maxOutputTokens!);
       const rates = ratesAt(prices, inputTokens);
@@ -165,7 +165,7 @@ describe('the wrap-up message in the loop', () => {
       expect(meter.misses).toEqual([]);
       expect(meter.spent).toBeLessThanOrEqual(meter.limit);
       if (JSON.stringify(messages).includes('because money is low')) shortened++;
-      if (end.status !== 'paused' || model.doGenerateCalls.length === 0) continue;
+      if (end.status !== 'paused' || end.reason !== 'limit' || model.doGenerateCalls.length === 0) continue;
       paused++;
       expect(wrapUps(messages).length, `job ${run}`).toBe(1);
     }

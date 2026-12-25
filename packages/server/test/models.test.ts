@@ -1,12 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { runLoop, type LoopEvent } from '../agent/loop.ts';
 import { toolDefinitions, type FinishReport } from '../agent/tools.ts';
-import { openModel } from '../models.ts';
+import { lineUp, openModel, type Worker } from '../models.ts';
+import { pricesOf } from '../../core/test/helpers.ts';
+import { bookOf } from './replay.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 
 /** Checks what really goes over the wire, because the provider drops options it does not know without a word. */
-async function record(modelId: string) {
+async function record(modelId: string, worker: Partial<Worker> = {}) {
   const bodies: Array<Record<string, any>> = [];
   const toolCall = (id: string, name: string, input: unknown) => ({
     id, type: 'function', function: { name, arguments: JSON.stringify(input) },
@@ -35,7 +37,7 @@ async function record(modelId: string) {
   });
   const events: LoopEvent[] = [];
   const { end } = await runLoop({
-    ...openModel(modelId, 'test-key'),
+    ...openModel({ model: modelId, prices: pricesOf('openai/gpt-6.1-terra'), free: false, ...worker }, { apiKey: 'test-key' }),
     instructions: 'rules', task: 'the job', tools: toolDefinitions,
     meter: { reserve: () => 4321, settle: () => {}, outlook: () => ({ low: false, calls: 99 }), overflow: () => 0 },
     runTool: async (name, input) =>
@@ -52,6 +54,27 @@ it('sends low reasoning effort and the allowance, and reads back the real cost',
   expect(bodies[0]!.tools.length).toBe(7);
   expect(usage[0]).toEqual({ inputTokens: 1000, cachedTokens: 800, outputTokens: 50, cost: 0.0123 });
   expect(JSON.stringify(bodies)).not.toContain('cache_control');
+});
+
+it('keeps every call to the prices of the deal', async () => {
+  const paid = await record('openai/gpt-6.1-terra');
+  for (const body of paid.bodies) expect(body.provider).toEqual({ max_price: { prompt: 1, completion: 5 } });
+});
+
+it('lines up free models at the prices of the paid ones, and only while they are free', () => {
+  const real = lineUp(bookOf(), false);
+  expect(real.bidders.map(({ model, free }) => [model, free])).toEqual([
+    ['deepseek/deepseek-v4.1-flash-1214', false], ['openai/gpt-6.1-terra', false], ['anthropic/claude-sonnet-5.6', false],
+  ]);
+  const dev = lineUp(bookOf(), true);
+  expect(dev.scout).toMatchObject({ free: true, prices: pricesOf('anthropic/claude-haiku-5.5') });
+  expect(dev.bidders[1]).toMatchObject({ model: 'recursive/flint-v1.1:free', free: true, prices: pricesOf('openai/gpt-6.1-terra') });
+  expect(dev.bidders[1]?.name).toBe('Flint (for GPT-6.1 Terra)');
+
+  const changed = lineUp(bookOf({ 'recursive/flint-v1.1:free': '0.0000001' }), true);
+  expect(changed.missing).toEqual(['recursive/flint-v1.1:free is not free any more']);
+  expect(changed.bidders.length).toBe(2);
+  expect(() => lineUp(bookOf({ 'nvidia/nemotron-3.5-lightning:free': null }), true)).toThrow('No scout');
 });
 
 it('marks the cache for Anthropic models, on the rules and the newest result only', async () => {

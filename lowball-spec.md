@@ -77,13 +77,13 @@ lowball/
 | Bidder, middle | `openai/gpt-6.1-terra` | 1.00 | 5.00 |
 | Bidder, strong | `anthropic/claude-sonnet-5.6` | 2.00 | 10.00 |
 
-Load prices from `https://openrouter.ai/api/v1/models`, cache them for 24 hours, and keep a snapshot in the repo for offline use. Prices there are per token, as strings. A model with no price or without `tools` in `supported_parameters` cannot bid. Three things to handle:
+Load prices from `https://openrouter.ai/api/v1/models`, cache them for 24 hours, and keep a snapshot in the repo for offline use. Prices there are per token, as strings. A model with no price or without `tools` in `supported_parameters` cannot bid. Do not depend on `structured_outputs` or `tool_choice`: some good models do not have them. Three things to handle:
 
 - **Cache writes can cost more than plain input.** Haiku, Terra and Sonnet all charge 1.25 times the input price.
 - **Some models get dearer with long input.** The list has this under `overrides`. Haiku's price goes up five times at 100,000 tokens.
 - **OpenRouter can send a call to a different provider.** Set `provider.max_price` on every call to the prices the deal was based on.
 
-**Dev mode.** Turned on with `LOWBALL_DEV=1`. Free models do the work, and our code charges them at the prices of the models they stand in for. This is play money. Without it a free model would make every quote and limit $0, and there would be nothing to haggle over and nothing for the meter to stop.
+**Dev mode.** Turned on with `LOWBALL_DEV=1`. Free models do the work, and our code charges them at the prices of the models they stand in for. These are test prices, and nobody pays them. Without them a free model would make every quote and limit $0, and there would be nothing to haggle over and nothing for the meter to stop.
 
 | Role | Free model that does the work | Charged at the price of |
 |---|---|---|
@@ -94,10 +94,12 @@ Load prices from `https://openrouter.ai/api/v1/models`, cache them for 24 hours,
 
 - Keep this table in `models.json` too. Free models come and go, so check at the start that each one is still on the list, still free and can use tools.
 - Set `provider.max_price` to 0. If a call still comes back with a real cost, stop the job and say so.
-- `settle` works out the play cost from the tokens. It counts the text already sent in the last call as cached, as the quote does, because a free provider may not report caching. Everything else in the meter stays the same.
-- Show "Dev mode, play money" next to every price and on the receipt.
+- `settle` works out the test cost from the tokens. It counts the text already sent in the last call as cached, as the quote does, because a free provider may not report caching. Everything else in the meter stays the same.
+- Show "test prices" next to every price and on the receipt.
+- Before a job, read `free_model_daily_requests` from `GET https://openrouter.ai/api/v1/key` and show what is left. Warn if it is under 25.
 - Never mix it with real results. Dev jobs do not change the calibration of the real models. Eval results from dev mode are marked `dev: true`, and the README table refuses them.
-- Free models have a limit on requests per minute and per day, and their providers are often too busy to answer. Wait longer between tries than for a paid model, at least as long as the `retry-after` header says. If it still fails, say so in plain words and pause the job, so the work so far is kept.
+- Free models have a limit on requests per minute and per day, and their providers are often too busy to answer. Failed calls count too. So wait longer between tries than for a paid model: 5 seconds, then 20.
+- Save real replies with `LOWBALL_RECORD=<file>` and replay them in tests. Never save the key, the prompt or account ids. Spend free requests only on a final proof.
 - We do not know if free providers keep or train on prompts. Say this before the job starts, and use dev mode only on code that could be public.
 
 ## 4. Job flow
@@ -119,11 +121,15 @@ Any state can go to `cancelled` or `failed`. Save every change, so a restart sho
 6. **Running.** Run the tests once before the agent starts and save the result as the baseline. Then run the loop.
 7. **Review.** Show the diff and the receipt. Nothing touches the user's branch until they press Apply.
 
+The scout's first message already holds the list of files and the package file, because it has few steps. It sends the brief through a tool call, `submit_brief`. If a scout is busy, the user can try again. If the user quits, or there is no usable brief, nothing is left behind.
+
 Scouting and bidding also cost money. My estimate is about 3 US cents per job with the default models. Limit them together to 5 cents, and show them as their own line on the receipt. The deal limit covers the work after the deal, not this part.
 
 ## 5. Bids and pricing
 
-A bidder returns this and nothing about money:
+A bidder sends its bid through a tool call, `submit_bid`, and our code checks it with Zod. A bid that does not fit goes back with the reason and an example, at most twice. Text that is too long is cut, and a list or number that came as text is accepted, because each refusal costs one more call. All items together can take 48 steps at most: the loop stops at 60, and a job may need 25% more than its quote.
+
+A bid holds this and nothing about money:
 
 ```ts
 const Bid = z.object({
@@ -188,7 +194,7 @@ After a deal, save it. The agent's system prompt lists the agreed items and a "N
 Every model call goes through two functions. Nothing else may call a model.
 
 - `reserve(messages, maxOutputTokens)` works out the worst case. Input size is the smaller of two safe counts (below). Charge all of it at the highest input price the model has, cache writes included. Then add the whole output allowance. If `spent + worst > limit`, lower the output allowance to fit. If it falls below 1,000 tokens, pause the job.
-- `settle(usage)` replaces the reservation with the real cost. OpenRouter returns it as `providerMetadata.openrouter.usage.cost`. If it is missing, compute it from the tokens. If the call failed and the cost is unknown, keep the full reservation.
+- `settle(usage)` replaces the reservation with the real cost. OpenRouter returns it as `providerMetadata.openrouter.usage.cost`. If it is missing, compute it from the tokens. If the call failed and the cost is unknown, keep the full reservation. A call that was refused before any model did work (HTTP 400 to 404, 413, 422, 429 and 503) costs nothing. Without that rule, a busy provider would use up a deal without doing any of it. OpenRouter does not promise this in its docs, so check it in the first paid run.
 
 **The two counts.** Both are a worst case, so the smaller one is still safe:
 
@@ -245,6 +251,9 @@ Prices assume that repeated context is cached. Anthropic models need cache marke
 | `finish` | Ends the job: a summary and a status for each agreed item | |
 
 - **Cut-off replies.** If a reply stops because it ran out of output room, never run its tool calls, not even one that looks whole. A `write_file` that is cut in the middle would leave half a file. Leave the reply out of the history, because a provider can refuse broken calls and thinking. Tell the model that it was cut off, that nothing was run, and to work in smaller parts. If the money left cannot cover another call, the job pauses. After 3 cut-off replies in a row, pause the job.
+- **Busy providers.** Try a call at most 3 times. Wait at least as long as the `Retry-After` header says. If that is more than a minute, or the free requests of the day are gone, do not try again. Then pause with the reason `busy` and keep the work. The user can try again, keep the work or undo it. OpenRouter also sends errors inside a normal HTTP 200 answer, and the SDK calls those "not worth a retry". So read the code from the body.
+- **Changing files.** The agent changes files with `edit_file` or `write_file`, and uses `run_command` for tests and builds. The receipt shows how often each tool was used.
+- **`finish`** has an example of the exact input in its description, with the ids of this deal. The error for a missing item shows the same example.
 - **Errors go back to the model** as tool results. A bad path or a failed match must not crash the job.
 - **Long output** is cut to the first and last 4 KB, with a note that says how much was cut.
 - **Repeats.** The same call with the same input 3 times gets a warning. At 5, pause the job.
@@ -290,7 +299,7 @@ type Event =
   | { type: 'step'; n: number; text?: string; tool?: string; summary: string }
   | { type: 'tool_result'; n: number; ok: boolean; preview: string }
   | { type: 'meter'; spent: number; reserved: number; limit: number }
-  | { type: 'paused'; reason: 'limit' | 'repeat' | 'restart' | 'user' }
+  | { type: 'paused'; reason: 'limit' | 'repeat' | 'busy' | 'restart' | 'user' }
   | { type: 'checked'; before: TestRun; after: TestRun }
   | { type: 'receipt'; receipt: Receipt };
 ```
@@ -350,6 +359,9 @@ Every screen needs an empty, loading and error state. It must work at 390 px wid
 - The server refuses a wrong token, `Host` or `Origin`
 - A restart turns a running job into a paused one, with the same amount spent
 - The loop finishes a full job with `MockLanguageModelV4` from `ai/test`
+- A busy provider gets at most 3 calls, and then the job is paused with its work kept
+- Every price in dev mode says that it is a test price
+- Recorded replies of real models go through the scout and the bids
 
 **Evals.** 20 small tasks in `evals/tasks/<id>/`, half TypeScript and half Python. Each has a small repo, `task.md`, a reference fix and hidden tests. The hidden tests are copied in only after the agent stops.
 

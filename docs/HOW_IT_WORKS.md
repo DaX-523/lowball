@@ -16,11 +16,11 @@ One section per milestone: what was built and why it works this way.
 | `packages/server/jobs.ts` | Runs one job from start to finish, and undoes it |
 | `packages/server/cli.ts` | The command line |
 
-Try it:
+Try it without bids, with a limit that you choose:
 
 ```
 npm run sample -- /tmp/demo
-npm run lowball -- run --repo /tmp/demo --test "npm test" --job "Users are logged out after a few seconds"
+npm run lowball -- run --repo /tmp/demo --test "npm test" --limit 0.05 --job "Users are logged out after a few seconds"
 npm run lowball -- undo <job id>
 ```
 
@@ -40,7 +40,7 @@ Each turn makes one model call, runs the tool calls it asked for in order, and a
 
 One rule keeps the history valid: **every tool call gets exactly one result**. Providers reject a history that breaks it. So calls that come after `finish`, or after a cancel, get a "Not run" result. The SDK already answers calls with broken input, so the loop skips those.
 
-`reserve` and `settle` are already in the loop, around every model call and every retry. In this milestone a simple spending cap ($0.25) sits behind them. The real meter comes in milestone 2.
+`reserve` and `settle` are in the loop, around every model call and every retry. The real meter behind them came in milestone 2.
 
 ### Why it works this way
 
@@ -68,3 +68,64 @@ One rule keeps the history valid: **every tool call gets exactly one result**. P
 - The agent can edit tests or the `test` script. The baseline does not catch that. Review must point it out (milestone 3).
 - A command can print the content of git-ignored files. They can only come from the install step or the agent's own commands, never from the user's folder.
 - Private files are found by name. A secret in a file with an ordinary name is not hidden.
+
+## Milestone 2: scout, bids, pricing, haggling and the meter
+
+**Real costs not proven yet.** So far only free models have run, at test prices. No paid job has been compared with what OpenRouter charges.
+
+### What was built
+
+| File | Job |
+|---|---|
+| `packages/core/money.ts` | Whole-number money. Always rounds up |
+| `packages/core/pricing.ts` | Turns a list of items into a likely range and a limit |
+| `packages/core/haggle.ts` | Answers an offer, with code only |
+| `packages/server/meter.ts` | Blocks any call that could cross the limit |
+| `packages/server/agent/call.ts` | The only place that calls a model. Retries, and reading errors |
+| `packages/server/agent/wrapup.ts` | Tells the agent to finish when money runs low |
+| `packages/server/scout.ts`, `bids.ts` | Look at the repo, then ask three models for a bid |
+| `packages/server/prices.ts` | Live prices, a 24-hour copy, and a snapshot as backup |
+| `packages/server/models.ts` | Who takes part, and dev mode |
+| `packages/server/calibration.ts` | Remembers how far off finished quotes were |
+| `packages/server/receipt.ts`, `cli.ts` | The receipt and the command line |
+
+Try it with free models:
+
+```
+npm run sample -- /tmp/demo
+LOWBALL_DEV=1 npm run lowball -- run --repo /tmp/demo --job "Users are logged out after a few seconds"
+```
+
+### From a job to a deal
+
+1. The scout reads the repo with three read-only tools and sends a brief.
+2. Three bidders get the job and the brief at the same time. Each sends items with steps and output tokens. None of them sends a price.
+3. Our code prices every item set. The user sees a likely range and a limit.
+4. The user makes up to three offers. Code answers from the prices it already has, so no model is called.
+5. The deal is saved. The agent gets the agreed items, and a "Not included" list of what was haggled away.
+
+Scouting and bidding have their own limit of 5 cents. It is split into parts that add up to 5 cents, one for the scout and one for each bidder. Each part has its own meter, so three calls at the same time still cannot cross it.
+
+### Why it works this way
+
+**The limit is not just "the quote plus some".** Before each call the meter holds back the worst case: every token at the highest input price, plus room for the answer. The limit is the largest amount that any planned call needs, counting what was spent before it. That is why a job that matches its quote never pauses.
+
+**There are two safe ways to count tokens, and the meter uses the smaller one.** One token for every 2 bytes of everything is safe but far too high. The provider's own count from the last call, plus 2 bytes per token for what was added since, is much closer.
+
+**One loop for three jobs.** The scout, the bidders and the agent all use `runLoop`, with other tools and other words. A bid that does not fit goes back to the bidder as a tool error, the same way a failed edit goes back to the agent.
+
+**Forgive the form, not the content.** Real free models sent a list as plain text, and three core items instead of one. The first is accepted, because the content was fine. The second goes back with the reason, because it changes the price. Each refusal costs a call, so it has to be worth it.
+
+**A refused call costs nothing, a broken one costs everything.** If the provider says "too busy", no model did any work. If the connection breaks in the middle, we cannot know, so the full reservation counts as spent.
+
+**Dev mode uses real prices on free models.** At $0 there is nothing to haggle over and nothing for the meter to stop. So a free model does the work, and our code charges what the paid one would cost. Every price says "test prices". `max_price` is 0 on these calls, so OpenRouter cannot send one to a paid provider.
+
+**Real replies are recorded and replayed.** `LOWBALL_RECORD=<file>` saves what the models sent, without the key or the prompt. The tests in `bids.test.ts` replay a real scout and real bids for free.
+
+### Known limits
+
+- The token counts are still estimates. A call that costs more than its reservation is counted as a `reserve_miss` and shown on the receipt.
+- We count a call that was refused as free. OpenRouter's docs do not promise that. The first paid run has to check it.
+- `max_price` keeps calls to providers at the quoted price. If the cheapest one goes away, the job stops instead of paying more.
+- Bids are only as good as the bidder's guess. Calibration corrects that after five finished jobs, not before.
+- A deal is saved, but a job that was paused when the program ended cannot be resumed yet. That comes with SQLite in milestone 3.

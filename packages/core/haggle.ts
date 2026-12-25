@@ -137,6 +137,6 @@ const LINES: Record<Voice, {
   careful: {
     full: (limit, choice, more) => `${more ? 'You offered more than my price, so I will charge my price. ' : ''}It will cost ${limit} at most, and I will ${work(choice)}. ${leftOut(choice)}`,
     less: (limit, choice) => `I can keep it to ${limit} if I do less. I will ${work(choice)}. ${leftOut(choice)}`,
-    no: (offer) => `I would not finish this for ${offer}, so I won't promise it.`,
+    no: (offer) => `I would not finish the job for ${offer}, so I won't promise it.`,
   },
 };

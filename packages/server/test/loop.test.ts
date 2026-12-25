@@ -27,12 +27,12 @@ function setup(replies: Array<Reply | Error> | ((n: number, promptTokens: number
     model, runTool, meter, instructions: 'rules', task: 'the job', tools: toolDefinitions,
     onEvent: (event) => events.push(event), retryDelayMs: 1, ...more,
   };
-  return { model, events, runTool, meter, run: () => runLoop(options) };
+  return { model, events, runTool, meter, run: (resume?: LoopOptions['resume']) => runLoop({ ...options, resume }) };
 }
 
 const read = (path = 'a.js') => call('read_file', { path });
 const apiError = (isRetryable: boolean) =>
-  new APICallError({ message: 'busy', url: 'x', requestBodyValues: {}, statusCode: isRetryable ? 503 : 401, isRetryable });
+  new APICallError({ message: 'busy', url: 'x', requestBodyValues: {}, statusCode: isRetryable ? 502 : 401, isRetryable });
 
 /** Providers reject a history where a tool call has no result, or has two. */
 function expectValidHistory(messages: Awaited<ReturnType<typeof runLoop>>['messages']) {
@@ -114,10 +114,12 @@ describe('mistakes by the model', () => {
     expect((await run()).end.status).toBe('finished');
   });
 
-  it('stops after 60 steps', async () => {
+  it('says so when only 2 replies are left, and stops after 60', async () => {
     const { run, model } = setup((n) => reply([read(`${n}.js`)]));
     expect(await run()).toMatchObject({ end: { status: 'stopped', reason: 'steps' }, steps: 60 });
     expect(model.doGenerateCalls.length).toBe(60);
+    expect(JSON.stringify(model.doGenerateCalls[57]?.prompt)).not.toContain('2 more replies');
+    expect(JSON.stringify(model.doGenerateCalls[58]?.prompt)).toContain('You can send 2 more replies. Finish the agreed items');
   });
 });
 
@@ -127,13 +129,19 @@ describe('money and failures', () => {
     expect((await run()).end.status).toBe('finished');
     expect(model.doGenerateCalls.length).toBe(3);
     expect(meter.reserve).toHaveBeenCalledTimes(3);
-    expect(meter.settle.mock.calls.map(([usage]) => usage?.cost ?? null)).toEqual([null, null, 0.002]);
+    expect(meter.settle.mock.calls.map(([usage]) => (typeof usage === 'object' ? usage?.cost : usage) ?? null)).toEqual([null, null, 0.002]);
   });
 
-  it('gives up after 3 tries, and at once when a retry cannot help', async () => {
-    const busy = setup(() => apiError(true));
-    expect((await busy.run()).end).toEqual({ status: 'failed', error: 'busy' });
+  it('pauses after 3 tries, and fails at once when a retry cannot help', async () => {
+    let answers = false;
+    const busy = setup(() => (answers ? reply([finish()]) : apiError(true)));
+    const first = await busy.run();
+    expect(first.end).toEqual({ status: 'paused', reason: 'busy', why: 'busy' });
     expect(busy.model.doGenerateCalls.length).toBe(3);
+    expect(busy.events.filter((event) => event.type === 'waiting').length).toBe(2);
+    // Nothing is lost: the same history carries on when the provider is back.
+    answers = true;
+    expect((await busy.run(first)).end.status).toBe('finished');
     const badKey = setup(() => apiError(false));
     expect((await badKey.run()).end.status).toBe('failed');
     expect(badKey.model.doGenerateCalls.length).toBe(1);

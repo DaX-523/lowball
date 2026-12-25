@@ -39,7 +39,7 @@ export function play({ prices, items, startBytes, calibration, cost = 1, growth 
     const last = plan.at(-1)!;
     const beyond = Math.max(0, n - plan.length);
     const step = plan[n - 1] ?? { ...last, contextTokens: last.contextTokens + beyond * 1_500 };
-    if (messageBefore === null && wrapUpIfLow(meter, messages)) messageBefore = n;
+    if (messageBefore === null && wrapUpIfLow(meter, messages, 'Finish the agreed items, core first, and start nothing else. Run the tests, then call finish.')) messageBefore = n;
     const allowance = meter.reserve(messages, 24_000, messageBefore === null);
     if (allowance === null) return { quote, meter, paused: n, messageBefore, cut, planned: plan.length };
     if (allowance < step.outputTokens) cut++;

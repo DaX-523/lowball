@@ -3,11 +3,10 @@ import type { Meter } from '../meter.ts';
 
 type ToolResult = Extract<ToolModelMessage['content'][number], { type: 'tool-result' }>;
 
-const wrapUpMessage = (calls: number): ModelMessage => ({
+const wrapUpMessage = (calls: number, what: string): ModelMessage => ({
   role: 'user',
   content:
-    `The money for this job is running out. It covers about ${calls} more ${calls === 1 ? 'reply' : 'replies'} from you, this one included. ` +
-    'Finish the agreed items, core first, and start nothing else. Run the tests, then call finish.',
+    `The money for this job is running out. It covers about ${calls} more ${calls === 1 ? 'reply' : 'replies'} from you, this one included. ${what}`,
 });
 
 /**
@@ -15,9 +14,9 @@ const wrapUpMessage = (calls: number): ModelMessage => ({
  * If the newest tool results are so long that not even this message fits, they are shortened first.
  * Returns null when nothing was added: the money is fine, or it is too little for any call.
  */
-export function wrapUpIfLow(meter: Meter, messages: ModelMessage[]): { calls: number; shortened: boolean } | null {
+export function wrapUpIfLow(meter: Meter, messages: ModelMessage[], what: string): { calls: number; shortened: boolean } | null {
   if (!meter.outlook(messages).low) return null;
-  const longest = wrapUpMessage(99);
+  const longest = wrapUpMessage(99, what);
   let shortened = false;
   for (let tries = 0; tries < 5; tries++) {
     const over = meter.overflow([...messages, longest]);
@@ -29,7 +28,7 @@ export function wrapUpIfLow(meter: Meter, messages: ModelMessage[]): { calls: nu
   }
   if (meter.overflow([...messages, longest]) > 0) return null;
   const calls = Math.max(1, meter.outlook([...messages, longest]).calls);
-  messages.push(wrapUpMessage(calls));
+  messages.push(wrapUpMessage(calls, what));
   return { calls, shortened };
 }
 

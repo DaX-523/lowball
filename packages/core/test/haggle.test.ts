@@ -49,7 +49,7 @@ describe('an offer', () => {
     const { kind, choice, line } = answer(20_000, bids, [], strong);
     expect(kind).toBe('other');
     expect(choice?.model).toBe(cheap);
-    expect(line).toContain("I would not finish this for $0.02");
+    expect(line).toContain("I would not finish the job for $0.02");
     expect(line).toContain('DeepSeek Flash can, for under $0.01 at most');
   });
 

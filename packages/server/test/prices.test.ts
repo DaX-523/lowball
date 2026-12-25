@@ -8,7 +8,7 @@ import { loadPrices, PRICE_URL } from '../prices.ts';
 import { tempDir } from './helpers.ts';
 
 const HOUR = 60 * 60_000;
-const terra = models.bidders.middle;
+const terra = models.bidders[1]!.model;
 const START = Date.parse(snapshot.savedAt) + 10 * 24 * HOUR;
 
 /** The snapshot's list, with another input price for Terra so that the source of a price can be seen. */
@@ -71,7 +71,7 @@ describe('when the live list cannot be loaded', () => {
     const home = tempDir();
     const book = await loadPrices({ home, fetch: fetch(), now: () => START });
     expect(book).toMatchObject({ source: 'snapshot', old: true, savedAt: new Date(snapshot.savedAt) });
-    for (const id of [models.scout, ...Object.values(models.bidders)]) expect(book.pricesOf(id)).toEqual(pricesOf(id));
+    for (const id of [models.scout, ...models.bidders].map((role) => role.model)) expect(book.pricesOf(id)).toEqual(pricesOf(id));
     expect(fs.readdirSync(home)).toEqual([]); // A bad answer is never saved.
   });
 
@@ -98,5 +98,5 @@ it('gives no price to a model that cannot bid, and leaves the others alone', asy
   const book = await loadPrices({ home: tempDir(), fetch: answers({ data: [...broken, ...data] }), now: () => START });
   for (const id of ['no-tools', 'no-price', 'router', 'odd', 'gone']) expect(book.pricesOf(id), id).toBeNull();
   expect(inputOf(book)).toBe(3_000_000);
-  expect(book.pricesOf(models.scout)?.raised.length).toBe(1); // Haiku's higher price for long input survives the cache.
+  expect(book.pricesOf(models.scout.model)?.raised.length).toBe(1); // Haiku's higher price for long input survives the cache.
 });

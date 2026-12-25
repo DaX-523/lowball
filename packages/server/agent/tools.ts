@@ -9,6 +9,10 @@ import { listWorkFiles, resolveInside, WorkspaceError, type Workspace } from '..
 /** One piece of agreed work. */
 export type Item = { id: string; title: string };
 
+/** Exactly what `finish` expects for these items. Models copy an example more reliably than a schema. */
+export const finishExample = (items: Item[]): string =>
+  JSON.stringify({ summary: 'What you changed and why', items: items.map(({ id }) => ({ id, status: 'done', note: 'How you checked it' })) });
+
 const LIST_LINES = 300;
 const READ_LINES = 400;
 const READ_CHARS = 40_000;
@@ -18,10 +22,12 @@ const FILE_BYTES = 5 * 1024 * 1024;
 const WRITE_BYTES = 200 * 1024;
 
 const file = z.string().describe('Path relative to the repo root');
+/** Some models send an empty path when they mean the whole repo. */
+const folder = z.string().default('.').transform((path) => path.trim() || '.');
 
 export const schemas = {
   list_files: z.object({
-    path: z.string().default('.').describe('Folder relative to the repo root'),
+    path: folder.describe('Folder relative to the repo root'),
   }),
   read_file: z.object({
     path: file,
@@ -30,7 +36,7 @@ export const schemas = {
   }),
   search: z.object({
     pattern: z.string().min(1).describe('Regular expression, ripgrep syntax'),
-    path: z.string().default('.').describe('File or folder to search in'),
+    path: folder.describe('File or folder to search in'),
   }),
   edit_file: z.object({
     path: file,
@@ -43,7 +49,7 @@ export const schemas = {
     summary: z.string().describe('What you changed and why, in a few plain sentences'),
     items: z.array(
       z.object({
-        id: z.string(),
+        id: z.string().describe('The id from the list of agreed items'),
         status: z.enum(['done', 'partial', 'not_done']),
         note: z.string().optional(),
       }),
@@ -53,6 +59,8 @@ export const schemas = {
 
 export type ToolName = keyof typeof schemas;
 export type FinishReport = z.infer<typeof schemas.finish>;
+
+const FINISH = 'End the job. Call this once, when the agreed items are done or you cannot go further.';
 
 /** No `execute` here: the SDK returns after one model call, and our own loop runs the tools. */
 export const toolDefinitions = {
@@ -69,7 +77,7 @@ export const toolDefinitions = {
     inputSchema: schemas.search,
   }),
   edit_file: tool({
-    description: 'Replace one exact piece of text in a file. Fails unless old_text appears exactly once.',
+    description: 'Change a file: replace one exact piece of text. Fails unless old_text appears exactly once.',
     inputSchema: schemas.edit_file,
   }),
   write_file: tool({
@@ -77,16 +85,22 @@ export const toolDefinitions = {
     inputSchema: schemas.write_file,
   }),
   run_command: tool({
-    description: 'Run a shell command in the sandbox. No network, no git, 120 seconds at most. Background processes are killed when it ends.',
+    description: 'Run tests, builds and other checks in the sandbox. Do not change files with it: use edit_file or write_file for that. No network, no git, 120 seconds at most. Background processes are killed when it ends.',
     inputSchema: schemas.run_command,
   }),
   finish: tool({
-    description: 'End the job. Call this once, when the agreed items are done or you cannot go further.',
+    description: `${FINISH} Example of the exact input: ${finishExample([{ id: 'the-item-id', title: '' }])}`,
     inputSchema: schemas.finish,
   }),
 };
 
-export type ToolOutcome = { ok: boolean; output: string; finish?: FinishReport };
+/** The same tools, with an example of `finish` that has the ids of this deal in it. */
+export const toolsFor = (items: Item[]): typeof toolDefinitions => ({
+  ...toolDefinitions,
+  finish: tool({ description: `${FINISH} Example of the exact input: ${finishExample(items)}`, inputSchema: schemas.finish }),
+});
+
+export type ToolOutcome<R = FinishReport> = { ok: boolean; output: string; finish?: R };
 
 export type ToolContext = {
   ws: Workspace;
@@ -225,7 +239,11 @@ async function readText(full: string, given: string): Promise<string> {
 function checkFinish(ctx: ToolContext, report: FinishReport): ToolOutcome {
   const missing = ctx.items.filter((item) => !report.items.some((entry) => entry.id === item.id));
   if (missing.length > 0) {
-    throw new ToolError(`Give a status for every agreed item. Missing: ${missing.map((item) => item.id).join(', ')}`);
+    const got = report.items.map((entry) => entry.id).join(', ') || 'none';
+    throw new ToolError(
+      `Give a status for every agreed item. Missing: ${missing.map((item) => item.id).join(', ')}. You sent: ${got}. ` +
+      `Call finish again with input like this: ${finishExample(ctx.items)}`,
+    );
   }
   return { ok: true, output: 'Job ended.', finish: report };
 }

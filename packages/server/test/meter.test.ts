@@ -126,7 +126,12 @@ it('never passes the limit, over 1,000 random runs with failed calls and missing
       const cachedTokens = random(inputTokens + 1);
       const rates = ratesAt(prices, inputTokens);
       const cost = (cachedTokens * rates.repeated + (inputTokens - cachedTokens) * rates.fresh + outputTokens * rates.output) / 1e12;
-      if (outcome === 0) {
+      if (outcome === 3) {
+        // Refused before any model did work, for example by a busy provider.
+        const before = meter.spent;
+        meter.settle('refused');
+        expect([meter.spent, meter.reserved]).toEqual([before, 0]);
+      } else if (outcome === 0) {
         failed++;
         meter.settle(null);
       } else if (outcome <= 2) {
@@ -137,7 +142,7 @@ it('never passes the limit, over 1,000 random runs with failed calls and missing
       }
       expect(meter.spent).toBeLessThanOrEqual(meter.limit);
       expect(meter.misses).toEqual([]);
-      if (outcome > 0) {
+      if (outcome > 0 && outcome !== 3) {
         add({ role: 'assistant', content: 'x'.repeat(random(outputTokens * 8 + 1)) }, outputTokens);
         add(user(28 + random(30_000)));
       }

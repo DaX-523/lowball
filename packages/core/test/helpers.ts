@@ -1,6 +1,6 @@
 import models from '../../../models.json' with { type: 'json' };
 import snapshot from '../../../prices.snapshot.json' with { type: 'json' };
-import type { PricedBid } from '../haggle.ts';
+import type { PricedBid, Voice } from '../haggle.ts';
 import { DEFAULT_CALIBRATION, readPrices, type BidItem, type Kind, type ModelPrices } from '../pricing.ts';
 
 export function pricesOf(id: string): ModelPrices {
@@ -10,11 +10,7 @@ export function pricesOf(id: string): ModelPrices {
 }
 
 /** The three bidders, with the real prices from the snapshot. */
-export const bidders = [
-  { model: models.bidders.cheap, name: 'DeepSeek Flash', voice: 'brisk' as const },
-  { model: models.bidders.middle, name: 'GPT-6.1 Terra', voice: 'plain' as const },
-  { model: models.bidders.strong, name: 'Claude Sonnet', voice: 'careful' as const },
-].map((bidder) => ({ ...bidder, prices: pricesOf(bidder.model) }));
+export const bidders = models.bidders.map(({ model, name, voice }) => ({ model, name, voice: voice as Voice, prices: pricesOf(model) }));
 
 let nextId = 0;
 export const item = (kind: Kind, steps: number, outputTokens = 500, title = `${kind} work`): BidItem => ({

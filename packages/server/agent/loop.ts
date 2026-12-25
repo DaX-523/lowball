@@ -1,14 +1,12 @@
-import { setTimeout as sleep } from 'node:timers/promises';
-import { APICallError, generateText, type LanguageModel, type ModelMessage, type ToolSet } from 'ai';
-import type { CallUsage, Meter } from '../meter.ts';
+import type { ModelMessage } from 'ai';
+import type { CallUsage } from '../meter.ts';
+import { callModel, type CallOptions } from './call.ts';
+import { oneLine } from '../text.ts';
 import { COMPACT_ABOVE, compact, roughTokens } from './context.ts';
 import type { FinishReport, ToolOutcome } from './tools.ts';
 import { wrapUpIfLow } from './wrapup.ts';
 
 export const MAX_STEPS = 60;
-const MAX_OUTPUT_TOKENS = 8_000;
-const CALL_TIMEOUT = 5 * 60_000;
-const MAX_TRIES = 3;
 const REPEAT_WARN = 3;
 const REPEAT_PAUSE = 5;
 /** A cut-off reply costs its whole allowance and gets nothing done, so few in a row are enough. */
@@ -19,44 +17,66 @@ export type LoopEvent =
   | { type: 'tool_result'; n: number; ok: boolean; preview: string }
   | { type: 'usage'; n: number; usage: CallUsage }
   | { type: 'compacted'; saved: number }
-  | { type: 'wrap_up'; calls: number };
+  | { type: 'wrap_up'; calls: number }
+  /** A call failed, and there will be another try after this many seconds. */
+  | { type: 'waiting'; seconds: number; attempt: number; why: string };
 
-export type LoopEnd =
-  | { status: 'finished'; report: FinishReport }
+export type PauseReason = 'limit' | 'repeat' | 'busy';
+
+export type LoopEnd<R = FinishReport> =
+  | { status: 'finished'; report: R }
   | { status: 'stopped'; reason: 'cancelled' | 'steps' | 'no_finish' }
   | { status: 'paused'; reason: 'limit' | 'repeat' }
+  | { status: 'paused'; reason: 'busy'; why: string }
   | { status: 'failed'; error: string };
 
-export type LoopOptions = {
-  model: LanguageModel;
-  /** Anthropic models only cache what is marked. Other providers cache without being asked. */
-  cacheMarkers?: boolean;
-  instructions: string;
-  task: string;
-  tools: ToolSet;
-  runTool: (name: string, input: unknown) => Promise<ToolOutcome>;
-  meter: Meter;
-  onEvent?: (event: LoopEvent) => void;
-  signal?: AbortSignal | undefined;
-  maxSteps?: number;
-  /** The most output one call may ask for. The meter can lower it. */
-  maxOutputTokens?: number;
-  retryDelayMs?: number;
-  /** Carries on with a job that was paused, for example after the user added money. */
-  resume?: { messages: ModelMessage[]; steps: number };
+/** What the loop says to the model. The scout and the bidders use the same loop with other words. */
+export type LoopWords = {
+  /** Sent once, after a reply without a tool call. */
+  idle: string;
+  /** What to do when money or steps run out. null means: say nothing. */
+  wrapUp: string | null;
 };
 
-export async function runLoop(options: LoopOptions): Promise<{ end: LoopEnd; steps: number; messages: ModelMessage[] }> {
-  const { signal, runTool, onEvent = () => {}, maxSteps = MAX_STEPS } = options;
+const WORK_WORDS: LoopWords = {
+  idle: 'If the work is done, call finish. If it is not, carry on using the tools.',
+  wrapUp: 'Finish the agreed items, core first, and start nothing else. Run the tests, then call finish.',
+};
+
+export type LoopOptions<R = FinishReport> = Omit<CallOptions, 'onWait'> & {
+  task: string;
+  runTool: (name: string, input: unknown) => Promise<ToolOutcome<R>>;
+  onEvent?: (event: LoopEvent) => void;
+  maxSteps?: number;
+  words?: LoopWords;
+  /** Carries on with a job that was paused, for example after the user added money. */
+  resume?: { messages: ModelMessage[]; steps: number } | undefined;
+};
+
+export type LoopResult<R = FinishReport> = { end: LoopEnd<R>; steps: number; messages: ModelMessage[] };
+
+export async function runLoop<R = FinishReport>(options: LoopOptions<R>): Promise<LoopResult<R>> {
+  const { signal, runTool, onEvent = () => {}, maxSteps = MAX_STEPS, words = WORK_WORDS } = options;
   const messages: ModelMessage[] = options.resume?.messages ?? [{ role: 'user', content: options.task }];
   const repeats = new Map<string, number>();
   // A resumed job starts with this unset, so the wrap-up message can come again after more money.
-  const wrapUp = { sent: false };
+  let wrapUpSent = words.wrapUp === null;
   let contextTokens = roughTokens(messages);
   let askedToFinish = false;
   let cutOffs = 0;
   let steps = options.resume?.steps ?? 0;
-  const stop = (end: LoopEnd) => ({ end, steps, messages });
+  const stop = (end: LoopEnd<R>) => ({ end, steps, messages });
+  const callOptions: CallOptions = { ...options, onWait: (wait) => onEvent({ type: 'waiting', ...wait }) };
+
+  const prepare = () => {
+    const added = !wrapUpSent && words.wrapUp !== null && wrapUpIfLow(options.meter, messages, words.wrapUp);
+    if (added) {
+      wrapUpSent = true;
+      onEvent({ type: 'wrap_up', calls: added.calls });
+    }
+    // Until the message is sent, keep enough for one more call, so it always comes before a pause.
+    return { keepNext: !wrapUpSent };
+  };
 
   while (true) {
     if (signal?.aborted) return stop({ status: 'stopped', reason: 'cancelled' });
@@ -67,8 +87,15 @@ export async function runLoop(options: LoopOptions): Promise<{ end: LoopEnd; ste
       if (saved > 0) onEvent({ type: 'compacted', saved });
     }
 
-    const call = await callModel(options, messages, wrapUp);
-    if (call.kind === 'end') return stop(call.end);
+    if (words.wrapUp !== null && steps > 0 && steps === maxSteps - 2) {
+      messages.push({ role: 'user', content: `You can send 2 more replies. ${words.wrapUp}` });
+    }
+
+    const call = await callModel(callOptions, messages, prepare);
+    if (call.kind === 'cancelled') return stop({ status: 'stopped', reason: 'cancelled' });
+    if (call.kind === 'limit') return stop({ status: 'paused', reason: 'limit' });
+    if (call.kind === 'busy') return stop({ status: 'paused', reason: 'busy', why: call.why });
+    if (call.kind === 'failed') return stop({ status: 'failed', error: call.why });
     const { reply, usage } = call;
     const n = ++steps;
     onEvent({ type: 'usage', n, usage });
@@ -91,10 +118,10 @@ export async function runLoop(options: LoopOptions): Promise<{ end: LoopEnd; ste
     const text = reply.text.trim();
 
     if (reply.toolCalls.length === 0) {
-      onEvent({ type: 'step', n, summary: oneLine(text) || 'No reply', ...(text && { text }) });
+      onEvent({ type: 'step', n, summary: oneLine(text, 120) || 'No reply', ...(text && { text }) });
       if (askedToFinish) return stop({ status: 'stopped', reason: 'no_finish' });
       askedToFinish = true;
-      messages.push({ role: 'user', content: 'If the work is done, call finish. If it is not, carry on using the tools.' });
+      messages.push({ role: 'user', content: words.idle });
       continue;
     }
 
@@ -106,15 +133,15 @@ export async function runLoop(options: LoopOptions): Promise<{ end: LoopEnd; ste
     );
 
     // Every call must get a result, even after the job has ended, or the history is not valid.
-    const results: Array<{ toolCallId: string; toolName: string; outcome: ToolOutcome }> = [];
-    let end: LoopEnd | null = null;
+    const results: Array<{ toolCallId: string; toolName: string; outcome: ToolOutcome<R> }> = [];
+    let end: LoopEnd<R> | null = null;
     for (const [index, { toolCallId, toolName, input }] of reply.toolCalls.entries()) {
       onEvent({ type: 'step', n, tool: toolName, summary: describe(toolName, input), ...(index === 0 && text && { text }) });
       const key = `${toolName} ${JSON.stringify(input)}`;
       const count = (repeats.get(key) ?? 0) + 1;
       if (!end) repeats.set(key, count);
 
-      let outcome: ToolOutcome;
+      let outcome: ToolOutcome<R>;
       if (end) {
         outcome = { ok: false, output: 'Not run: the job had already stopped.' };
       } else if (signal?.aborted) {
@@ -141,7 +168,7 @@ export async function runLoop(options: LoopOptions): Promise<{ end: LoopEnd; ste
           repeats.clear();
           repeats.set(key, count);
         }
-        if (outcome.finish) end = { status: 'finished', report: outcome.finish };
+        if (outcome.finish !== undefined) end = { status: 'finished', report: outcome.finish };
       }
       onEvent({ type: 'tool_result', n, ok: outcome.ok, preview: outcome.output.slice(0, 400) });
       if (!answered.has(toolCallId)) results.push({ toolCallId, toolName, outcome });
@@ -163,12 +190,6 @@ export async function runLoop(options: LoopOptions): Promise<{ end: LoopEnd; ste
   }
 }
 
-type Reply = Pick<Awaited<ReturnType<typeof generateText>>, 'responseMessages' | 'toolCalls' | 'text'>;
-
-type Call =
-  | { kind: 'reply'; reply: Reply; usage: CallUsage; allowance: number; cutOff: boolean }
-  | { kind: 'end'; end: LoopEnd };
-
 const cutOffMessage = (allowance: number, doing: string): ModelMessage => ({
   role: 'user',
   content:
@@ -177,83 +198,8 @@ const cutOffMessage = (allowance: number, doing: string): ModelMessage => ({
     'Work in smaller parts, with one tool call per reply. For a long file, use write_file for the first part, then add the rest with edit_file.',
 });
 
-/** One model call, with retries. The SDK's own retries are off because they would skip the meter. */
-async function callModel(
-  options: LoopOptions,
-  messages: ModelMessage[],
-  wrapUp: { sent: boolean },
-): Promise<Call> {
-  const { meter, signal, cacheMarkers = false, retryDelayMs = 1_000, maxOutputTokens = MAX_OUTPUT_TOKENS } = options;
-  const marker = cacheMarkers ? { providerOptions: CACHE_MARKER } : {};
-  for (let attempt = 1; ; attempt++) {
-    // Before every try, because a failed one can use up money too.
-    if (!wrapUp.sent) {
-      const added = wrapUpIfLow(meter, messages);
-      if (added) {
-        wrapUp.sent = true;
-        options.onEvent?.({ type: 'wrap_up', calls: added.calls });
-      }
-    }
-    // Until the message is sent, keep enough for one more call, so it always comes before a pause.
-    const allowance = meter.reserve(messages, maxOutputTokens, !wrapUp.sent);
-    if (allowance === null) return { kind: 'end', end: { status: 'paused', reason: 'limit' } };
-    const timeout = AbortSignal.timeout(CALL_TIMEOUT);
-    try {
-      const reply = await generateText({
-        model: options.model,
-        instructions: { role: 'system', content: options.instructions, ...marker },
-        messages: cacheMarkers ? markLast(messages) : messages,
-        tools: options.tools,
-        maxOutputTokens: allowance,
-        maxRetries: 0,
-        abortSignal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-      });
-      const metadata = reply.finalStep.providerMetadata?.openrouter as { usage?: { cost?: number } } | undefined;
-      const usage: CallUsage = {
-        inputTokens: reply.usage.inputTokens ?? 0,
-        cachedTokens: reply.usage.inputTokenDetails.cacheReadTokens ?? 0,
-        outputTokens: reply.usage.outputTokens ?? 0,
-        cost: metadata?.usage?.cost,
-      };
-      meter.settle(usage);
-      // Some providers say "tool calls" even when they stopped at the limit, so check the count too.
-      const cutOff = reply.finishReason === 'length' || usage.outputTokens >= allowance;
-      return { kind: 'reply', reply, usage, allowance, cutOff };
-    } catch (error) {
-      meter.settle(null);
-      if (signal?.aborted) return { kind: 'end', end: { status: 'stopped', reason: 'cancelled' } };
-      const again = timeout.aborted || (APICallError.isInstance(error) && error.isRetryable);
-      if (!again || attempt >= MAX_TRIES) {
-        const message = error instanceof Error ? error.message : String(error);
-        return { kind: 'end', end: { status: 'failed', error: message } };
-      }
-      await sleep(retryDelayMs * 4 ** (attempt - 1), undefined, { signal }).catch(() => {});
-    }
-  }
-}
-
-const CACHE_MARKER = { openrouter: { cacheControl: { type: 'ephemeral' } } };
-
-/**
- * Marks the end of the history, so the next call can reuse everything up to here.
- * It returns a copy: the saved history stays exactly as the provider sent it. Only the last
- * part is marked, because Anthropic allows four markers per call and a marker on the whole
- * message would be copied to every tool result in it.
- */
-function markLast(messages: ModelMessage[]): ModelMessage[] {
-  const last = messages.at(-1);
-  if (!last) return messages;
-  if (last.role !== 'tool') return [...messages.slice(0, -1), { ...last, providerOptions: CACHE_MARKER }];
-  const content = last.content.map((part, index) =>
-    index === last.content.length - 1 ? { ...part, providerOptions: CACHE_MARKER } : part,
-  );
-  return [...messages.slice(0, -1), { ...last, content }];
-}
-
-const oneLine = (text: string) => text.replace(/\s+/g, ' ').slice(0, 120);
-
 function describe(tool: string, input: unknown): string {
   const { path, command, pattern } = (input ?? {}) as Record<string, unknown>;
   const detail = [pattern, command, path].find((value) => typeof value === 'string');
-  return oneLine(detail ? `${tool} ${detail}` : tool);
+  return oneLine(detail ? `${tool} ${detail}` : tool, 120);
 }

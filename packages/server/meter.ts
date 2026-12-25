@@ -25,8 +25,8 @@ export type Meter = {
    * answer leaves enough money for one more call after this one.
    */
   reserve(messages: ModelMessage[], maxOutputTokens: number, keepNext: boolean): number | null;
-  /** null means the call failed and its cost is unknown. */
-  settle(usage: CallUsage | null): void;
+  /** `refused` means no model did any work, so it cost nothing. null means the call failed and its cost is unknown. */
+  settle(usage: CallUsage | 'refused' | null): void;
   /** `low` means the money left does not cover two more calls. `calls` is a rough count of what it does cover. */
   outlook(messages: ModelMessage[]): { low: boolean; calls: number };
   /** How many input tokens too big the next call is. 0 or less means it fits. */
@@ -41,7 +41,7 @@ const WORST_STEP = (STEP_TOKENS * LIKELY_BYTES) / WORST_BYTES;
 /** Even after shortening, tool results keep about this many worst-case tokens. */
 const SHORT_RESULTS = 1_000;
 
-const jsonBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value) ?? '');
+export const jsonBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value) ?? '');
 
 /** The size of everything in a call that is not a message. The quote must use this too. */
 export async function fixedBytes(instructions: string, tools: ToolSet): Promise<number> {
@@ -66,17 +66,22 @@ export class DealMeter implements Meter {
   readonly #prices: ModelPrices;
   readonly #fixedBytes: number;
   readonly #replyTokens: number;
+  readonly #testPrices: boolean;
   /** What the provider counted in the last call, and how many messages that covered. */
   #known: { messages: number; inputTokens: number; outputTokens: number } | null = null;
   #asked: { messages: number; inputTokens: number } | null = null;
   readonly #outputs: number[] = [];
   readonly #sizes = new WeakMap<ModelMessage, number>();
 
-  /** `replyTokens` is how long a planned reply is. The meter does not cut replies shorter than that if it can help it. */
-  constructor(deal: { limit: Micros; prices: ModelPrices; fixedBytes: number; replyTokens?: number }) {
+  /**
+   * `replyTokens` is how long a planned reply is. The meter does not cut replies shorter than that if it can help it.
+   * `testPrices` is dev mode: the model is free, so the cost comes from the tokens and `prices`.
+   */
+  constructor(deal: { limit: Micros; prices: ModelPrices; fixedBytes: number; replyTokens?: number; testPrices?: boolean }) {
     this.limit = deal.limit;
     this.#prices = deal.prices;
     this.#fixedBytes = deal.fixedBytes;
+    this.#testPrices = deal.testPrices ?? false;
     this.#replyTokens = Math.max(deal.replyTokens ?? 0, MIN_OUTPUT_TOKENS);
   }
 
@@ -98,9 +103,10 @@ export class DealMeter implements Meter {
     return allowance;
   }
 
-  settle(usage: CallUsage | null): void {
+  settle(usage: CallUsage | 'refused' | null): void {
     const reserved = this.reserved;
     this.reserved = 0;
+    if (usage === 'refused') return;
     const cost = usage && this.#costOf(usage);
     // Nobody can say what this call cost, so count all that was held back for it.
     if (cost === null) {
@@ -199,10 +205,12 @@ export class DealMeter implements Meter {
 
   /** null if neither the cost nor the tokens are known. */
   #costOf(usage: CallUsage): Micros | null {
-    if (usage.cost !== undefined && Number.isFinite(usage.cost) && usage.cost >= 0) return dollarsToMicros(usage.cost);
+    if (!this.#testPrices && usage.cost !== undefined && Number.isFinite(usage.cost) && usage.cost >= 0) return dollarsToMicros(usage.cost);
     if (!(usage.inputTokens > 0)) return null;
     const rates = ratesAt(this.#prices, usage.inputTokens);
-    const cached = Math.min(usage.cachedTokens, usage.inputTokens);
+    // A free provider may not say what it cached, so use what the quote assumes: all of the last call.
+    const cachedTokens = this.#testPrices ? (this.#known?.inputTokens ?? 0) : usage.cachedTokens;
+    const cached = Math.min(cachedTokens, usage.inputTokens);
     return picosToMicros(
       cached * rates.repeated + (usage.inputTokens - cached) * rates.dearestInput + usage.outputTokens * rates.output,
     );
