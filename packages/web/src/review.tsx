@@ -4,7 +4,7 @@ import { TestPrices, useMoney } from './money.tsx';
 import { ActionError, Diff, Mark, SureButton } from './parts.tsx';
 import { useLowball } from './store.ts';
 
-const STATUS = { done: 'Done', partial: 'Partly done', not_done: 'Not done', not_reported: 'Not reported' };
+const STATUS = { done: 'Done', partial: 'Partly done', not_done: 'Not done', not_reported: 'The agent did not say' };
 const TOOL: Record<string, string> = {
   list_files: 'listed files', read_file: 'read a file', search: 'searched', edit_file: 'changed a file', write_file: 'wrote a file', run_command: 'ran a command', finish: 'finished',
 };
@@ -16,6 +16,7 @@ export function Review({ view }: { view: JobView }) {
   const open = state === 'review';
   const changed = (diff?.files.length ?? 0) > 0;
   const branch = job?.branch;
+  const missed = receipt.items.filter((item) => item.status !== 'done');
   return (
     <div className="grid gap-7">
       <div>
@@ -23,22 +24,34 @@ export function Review({ view }: { view: JobView }) {
           {state === 'applied' ? `Applied to ${branch ?? 'your files'}` : state === 'cancelled' ? 'Thrown away' : receipt.endedEarly ? 'Stopped early. Look at what is there' : 'Look it over'}
         </h1>
         <p className="mt-2 max-w-[68ch] text-lg">{open ? receipt.summary ?? receipt.endedEarly : view.why}</p>
+        {open && missed.length > 0 && (
+          <p className="mt-2 max-w-[68ch] text-lg font-bold">You agreed on this too, and it is not done: {missed.map((item) => item.title).join(', ')}.</p>
+        )}
+        {view.notes.map((note) => <p key={note} className="mt-2 max-w-[68ch] font-semibold">{note}</p>)}
       </div>
       <div className="grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_27rem] lg:gap-9">
         <div className="order-2 min-w-0 lg:order-1">
           <h2 className="sr-only">Changes</h2>
           <Diff diff={diff} empty={<p>No files were changed.</p>} />
         </div>
-        <div className="order-1 grid gap-5 lg:sticky lg:top-6 lg:order-2">
+        <div className="order-1 grid gap-5 lg:order-2">
+          <section className="panel grid gap-3 p-5" aria-label="What now">
+            <Mark good={receipt.tests.after}>{receipt.tests.verdict}</Mark>
+            <ActionError />
+            {open ? (
+              <>
+                <button className="button button-main wide min-h-14 text-lg" disabled={sending || !changed} onClick={() => void act('apply')}>Apply to my {branch ? 'branch' : 'files'}</button>
+                <p>{changed ? `This changes your files${branch ? ` on ${branch}` : ''}. It does not make a commit.` : 'There is nothing to apply.'}</p>
+                <SureButton label="Throw away" sure="Yes, throw it away" disabled={sending} onSure={() => void act('throw-away')} />
+              </>
+            ) : (
+              <>
+                <p className="font-bold">{state === 'applied' ? `Applied. The changes are in your files${branch ? ` on ${branch}` : ''}.` : 'Thrown away. Nothing was changed in your files.'}</p>
+                <a href="#/" className="button">Start another job</a>
+              </>
+            )}
+          </section>
           <Receipt receipt={receipt} />
-          <ActionError />
-          {open ? (
-            <>
-              <button className="button button-main wide min-h-14 bg-paper text-lg" disabled={sending || !changed} onClick={() => void act('apply')}>Apply to my {branch ? 'branch' : 'files'}</button>
-              <p>{changed ? `This changes your files${branch ? ` on ${branch}` : ''}. It does not make a commit.` : 'There is nothing to apply.'}</p>
-              <SureButton label="Throw away" sure="Yes, throw it away" disabled={sending} onSure={() => void act('throw-away')} />
-            </>
-          ) : <a href="#/" className="button">Start another job</a>}
         </div>
       </div>
     </div>
@@ -48,8 +61,11 @@ export function Review({ view }: { view: JobView }) {
 function Receipt({ receipt }: { receipt: ReceiptData }) {
   const { exact, symbol, range } = useMoney();
   const { tests } = receipt;
+  // The amounts are rounded for the screen. Adding up what is shown keeps the receipt right to the last digit.
+  const digits = exact(0).length - 2;
+  const shown = (amount: number) => Number(exact(amount));
   const row = (label: string, amount: number, strong = false) => (
-    <div className={`receipt-row ${strong ? 'text-xl font-extrabold' : ''}`}><dt>{label}</dt><dd className="whitespace-nowrap">{symbol}{exact(amount)}</dd></div>
+    <div className={`receipt-row ${strong ? 'text-xl font-extrabold' : ''}`}><dt>{label}</dt><dd className="whitespace-nowrap">{symbol}{amount.toFixed(digits)}</dd></div>
   );
   const said = (passed: boolean | null) => (passed === null ? 'not run' : passed ? 'pass' : 'fail');
   return (
@@ -72,13 +88,13 @@ function Receipt({ receipt }: { receipt: ReceiptData }) {
         <p className="pl-7">Tests before: {said(tests.before)}. After: {said(tests.after)}. Lowball ran them, not the agent.</p>
       </div>
       <dl className="tear grid gap-1 pt-4">
-        {row('Scouting and bids', receipt.quoteCost)}
-        {row('Work', receipt.workCost)}
-        {row('Total', receipt.total, true)}
-        {row('Limit for the work', receipt.limit)}
-        {row('Left of the limit', receipt.left)}
+        {row('Scouting and bids', shown(receipt.quoteCost))}
+        {row('Work', shown(receipt.workCost))}
+        {row('Total', shown(receipt.quoteCost) + shown(receipt.workCost), true)}
+        {row('Limit for the work', shown(receipt.limit))}
+        {row('Left of the limit', shown(receipt.limit) - shown(receipt.workCost))}
       </dl>
-      {receipt.likely && <p>The work was likely to cost {range(receipt.likely)}.</p>}
+      {receipt.likely && <p>The estimate for the work was {range(receipt.likely)}.</p>}
       <p className="tear pt-4">
         {receipt.steps} {receipt.steps === 1 ? 'step' : 'steps'}. The agent {Object.entries(receipt.tools).map(([name, count]) => `${TOOL[name] ?? name}${count > 1 ? ` ${count} times` : ''}`).join(', ') || 'used no tools'}.
       </p>

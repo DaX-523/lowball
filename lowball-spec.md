@@ -170,7 +170,7 @@ Without this, small deals pause too early: the meter needs room for the worst ca
 
 **Calibration.** After every finished job, save `actual / mid` for that model. After 5 jobs, use the 20th and 80th percentile of those ratios in place of 0.7 and 1.6. The likely range uses the learned values as they are. The limit multiplier still never goes below 1.5. Freeze prices and calibration when bidding starts, so a quote cannot move while the user haggles.
 
-**Money.** Store whole micro-dollars (one millionth of a dollar) as integers. Never use floats for totals. Always round costs up. The screen can show dollars or rupees. The rupee rate is a setting, shown next to the switch. Show amounts under one cent as "under $0.01", not as zero.
+**Money.** Store whole micro-dollars (one millionth of a dollar) as integers. Never use floats for totals. Always round costs up. The screen can show dollars or rupees. The rupee rate is a setting, shown next to the switch. Show a likely cost under one cent as "under $0.01", not as zero. Limits and offers are compared and typed, so show them with up to 4 decimals, such as "$0.0033". Refuse an amount with a comma: "0,03" must never become 3 dollars.
 
 ## 6. Haggling
 
@@ -192,7 +192,7 @@ Locks belong to a kind of item, not an id, because each bidder writes its own id
 - If no bid has it, say so and ask the user to unlock it. No offer can fix that.
 - If no single bid has all the locked kinds together, say that.
 
-If the offer is above the asking price, charge the asking price and say so.
+If the offer is above the asking price, charge the asking price and say so. In the browser such an offer is refused with a hint, and does not use one up. The answers to earlier offers can still be taken, because prices are frozen.
 
 Replies are templates in code. Give each bidder a slightly different voice, but keep every line true. The reply must always state what was removed.
 
@@ -355,7 +355,7 @@ The look is a **yellow taxi with a working meter**. It must not look like a term
 +----------------------------------------------------------------+
 ```
 
-The numbers above only show the layout. The first line of a bid is the likely range. The second is the limit, the most the job can cost. The box beside an item is its lock.
+The numbers above only show the layout. The first line of a bid is the likely range. The second is the limit, the most the job can cost. The box beside an item is its lock. A box alone looks like "included or not", so the word "Lock" stands next to it, "This price includes" stands above the list, and a bid says which kind of work it lacks when other bids have it.
 
 **Running.** The meter is large at the top left: spent, limit, and the amount held for the current call. The steps run down the left as stops on a route. The diff fills the right side and grows as files change. "Stop" is always visible.
 

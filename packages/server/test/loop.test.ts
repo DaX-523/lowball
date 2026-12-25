@@ -150,7 +150,7 @@ describe('money and failures', () => {
   it('makes no call when the meter refuses, and passes on a smaller allowance', async () => {
     const refused = setup([]);
     refused.meter.reserve.mockReturnValue(null);
-    expect((await refused.run()).end).toEqual({ status: 'paused', reason: 'limit' });
+    expect((await refused.run()).end).toMatchObject({ status: 'paused', reason: 'limit' });
     expect(refused.model.doGenerateCalls.length).toBe(0);
     const tight = setup([reply([finish()])]);
     tight.meter.reserve.mockReturnValue(1234);

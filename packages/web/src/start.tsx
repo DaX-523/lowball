@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { get, post, type JobLine, type RepoLine, type Setup } from './api.ts';
+import { nameOf } from './bids.tsx';
 import { Problem } from './parts.tsx';
 
 const STATE: Record<JobLine['state'], string> = {
@@ -25,16 +26,17 @@ export function Start() {
   const [job, setJob] = useState('');
   const [found, setFound] = useState<RepoLine | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [folderError, setFolderError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
 
   const look = async (path: string) => {
     setFound(null);
+    setFolderError(null);
     if (!path.trim()) return;
     try {
       setFound(await get<RepoLine>(`repo?path=${encodeURIComponent(path.trim())}`));
-      setError(null);
     } catch (reason) {
-      setError((reason as Error).message);
+      setFolderError((reason as Error).message);
     }
   };
   const begin = async (event: FormEvent) => {
@@ -61,9 +63,10 @@ export function Start() {
             <label htmlFor="repo" className="font-bold">Folder of your git repo</label>
             <input id="repo" className="field mt-1.5" list="repos" value={repo} required autoComplete="off" spellCheck={false}
               placeholder="/Users/you/projects/shop" aria-describedby="repo-says"
-              onChange={(event) => { setRepo(event.target.value); setFound(null); }} onBlur={() => void look(repo)} />
+              aria-invalid={folderError !== null} onChange={(event) => { setRepo(event.target.value); setFound(null); setFolderError(null); }} onBlur={() => void look(repo)} />
             <datalist id="repos">{data?.repos.map((path) => <option key={path} value={path} />)}</datalist>
-            <p id="repo-says" className="mt-1.5 min-h-6" role="status">
+            <p id="repo-says" className="mt-1.5 min-h-6 [overflow-wrap:anywhere]" role="status">
+              {folderError && <strong>{folderError}</strong>}
               {found && <>Found {found.name}, {found.branch ? `on branch ${found.branch}` : 'with no branch checked out'}. </>}
               {found?.dirty && <strong>It has uncommitted changes. The job starts from the last commit, without them.</strong>}
             </p>
@@ -75,7 +78,7 @@ export function Start() {
           {error && <Problem>{error}</Problem>}
           <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
             <button className="button button-main wide min-h-14 px-7 text-lg" disabled={sending || !data}>{sending ? 'Making a copy of the repo' : 'Get bids'}</button>
-            <p className="max-w-[46ch]">Scouting and bids cost 5 cents at most. Your files stay as they are until you apply the work.</p>
+            <p className="max-w-[46ch]">{data?.testPrices ? 'Nothing is charged: free models do the work.' : 'Scouting and bids cost 5 cents at most. The work costs extra, and you agree on that limit first.'} Your files stay as they are until you apply the work.</p>
           </div>
         </form>
       </div>
@@ -88,7 +91,14 @@ export function Start() {
           {data && (
             <>
               <p className="mt-3">Code from the repo is sent through OpenRouter to these models. Files such as .env, keys, and anything that git ignores are never sent.</p>
-              <ul className="mt-3 border-t-4 border-ink">{data.models.map(({ name, role }) => <li key={role + name} className="border-b-2 border-ink py-1.5"><strong>{name}</strong>, {role === 'scout' ? 'the scout' : 'a bidder'}</li>)}</ul>
+              <ul className="mt-3 border-t-4 border-ink">{data.models.map(({ name, role }) => {
+                const { short, standsFor } = nameOf(name);
+                return (
+                  <li key={role + name} className="border-b-2 border-ink py-1.5">
+                    <strong>{short}</strong> {role === 'scout' ? 'looks around first' : 'sends a bid'}{standsFor && <>, in place of {standsFor}</>}
+                  </li>
+                );
+              })}</ul>
               {data.testPrices && (
                 <p className="mt-3">These are free models, and all prices are test prices: what the paid models would cost. We do not know if the free ones keep what you send, so use code that could be public.</p>
               )}

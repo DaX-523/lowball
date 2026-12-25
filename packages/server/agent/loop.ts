@@ -1,3 +1,4 @@
+import type { Micros } from '@lowball/core/money.ts';
 import type { ModelMessage } from 'ai';
 import type { CallUsage } from '../meter.ts';
 import { callModel, type CallOptions } from './call.ts';
@@ -27,7 +28,9 @@ export type PauseReason = 'limit' | 'repeat' | 'busy' | 'user' | 'restart';
 export type LoopEnd<R = FinishReport> =
   | { status: 'finished'; report: R }
   | { status: 'stopped'; reason: 'cancelled' | 'steps' | 'no_finish' }
-  | { status: 'paused'; reason: 'limit' | 'repeat' | 'user' | 'restart' }
+  | { status: 'paused'; reason: 'repeat' | 'user' | 'restart' }
+  /** `short` is what is missing for one more call. */
+  | { status: 'paused'; reason: 'limit'; short: Micros }
   | { status: 'paused'; reason: 'busy'; why: string }
   | { status: 'failed'; error: string };
 
@@ -100,7 +103,7 @@ export async function runLoop<R = FinishReport>(options: LoopOptions<R>): Promis
 
     const call = await callModel(callOptions, messages, prepare);
     if (call.kind === 'cancelled') return stop(stopped());
-    if (call.kind === 'limit') return stop({ status: 'paused', reason: 'limit' });
+    if (call.kind === 'limit') return stop({ status: 'paused', reason: 'limit', short: options.meter.shortBy?.(messages) ?? 0 });
     if (call.kind === 'busy') return stop({ status: 'paused', reason: 'busy', why: call.why });
     if (call.kind === 'failed') return stop({ status: 'failed', error: call.why });
     const { reply, usage } = call;

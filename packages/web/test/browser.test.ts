@@ -59,15 +59,29 @@ it('does a full job in the browser, and a reload at any moment shows the same st
   const { page, repo, problems, close } = await open({ hold: (turn) => (turn === 3 ? gate.promise : Promise.resolve()) });
   await page.getByRole('checkbox', { name: 'Add tests for minutes conversion' }).check();
   await page.getByRole('radio', { name: 'Haggle with Nemotron Super' }).check();
-  await page.getByLabel('Your offer to Nemotron Super').fill('0.19');
-  await page.getByRole('button', { name: 'Make an offer' }).click();
+  const offer = async (amount: string) => {
+    await page.getByLabel('Your offer to Nemotron Super').fill(amount);
+    await page.getByRole('button', { name: 'Make an offer' }).click();
+  };
+  // A decimal comma and a price above the limit are refused on the spot, and do not use up an offer.
+  await offer('0,19');
+  await page.getByText('with a point and no commas').waitFor();
+  await offer('0.50');
+  await page.getByText('That is not less than the limit of $0.2').waitFor();
+  expect(await page.locator('blockquote').count()).toBe(0);
+  await offer('0.19');
   await page.getByText('Left out: document the timeout unit in README.').waitFor();
+  await page.getByText('2 offers left for this job').waitFor();
+  await sameAfterReload(page);
+  // A lower offer that nobody can take does not cancel the deal from the first one.
+  await offer('0.0001');
+  await page.getByText('You can still take an earlier answer').waitFor();
   await sameAfterReload(page);
 
   await page.getByRole('region', { name: 'Haggling' }).getByRole('button', { name: 'Take this deal' }).click();
   await page.getByText('Step 3 of about 8').waitFor();
   await page.getByRole('region', { name: 'Changes in test/time.test.js' }).waitFor();
-  await expect.poll(() => page.locator('[aria-label=Meter]').innerText()).not.toMatch(/Held for this call\s+0\.0000/);
+  await expect.poll(() => page.locator('[aria-label=Meter]').innerText()).not.toMatch(/Set aside for this reply\s+0\.0000/);
   await sameAfterReload(page);
   // The meter is the only dark thing, apart from the squares of the progress bar.
   expect([...new Set(await darkThings(page))].sort()).toEqual(['Meter', 'a checker square']);
@@ -87,10 +101,24 @@ it('does a full job in the browser, and a reload at any moment shows the same st
 
   await page.getByRole('button', { name: 'Apply to my branch' }).click();
   await page.getByRole('heading', { name: 'Applied to main' }).waitFor();
+  // The button was far down. What it did must be on the screen without scrolling.
+  expect(await page.evaluate(() => scrollY)).toBe(0);
   await sameAfterReload(page);
   expect(fs.readFileSync(path.join(repo, 'src/time.js'), 'utf8')).toContain('n * 60 * 1000');
   expect(problems).toEqual([]);
   await close();
+});
+
+it('names a wrong folder next to its field, and a long path does not make the page wider', async () => {
+  const server = await openLowball({ connection: { apiKey: 'x', fetch: recordedOpenRouter() }, dev: true, home: tempDir(), port: 0, webRoot });
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await page.goto(server.url);
+  await page.getByLabel('Folder of your git repo').fill(`/${'a-very-long-folder-name'.repeat(6)}`);
+  await page.keyboard.press('Tab');
+  await expect.poll(() => page.locator('#repo-says').innerText()).toContain('a-very-long-folder-name');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.close();
+  await server.close();
 });
 
 it('works on a phone with only the keyboard, in rupees, and says that prices are test prices', async () => {
@@ -108,7 +136,7 @@ it('works on a phone with only the keyboard, in rupees, and says that prices are
     }
     throw new Error(`Tab never reached ${name}`);
   };
-  await go('Rupees');
+  await go('Rs, rupees');
   await page.keyboard.press('Enter');
   await page.getByText(/^Rs \d/).first().waitFor();
   expect(await page.getByRole('spinbutton', { name: 'Rupees for one dollar' }).inputValue()).toBe('93');
@@ -137,6 +165,14 @@ it('works on a phone with only the keyboard, in rupees, and says that prices are
   await page.keyboard.press('Enter');
   await page.getByRole('heading', { name: 'This job is at its limit' }).waitFor();
   await fits();
+  const more = page.getByLabel('Raise the limit by');
+  const suggested = await more.inputValue();
+  await more.fill('0,03');
+  await page.getByText('with a point and no commas').waitFor();
+  await page.keyboard.press('Enter');
+  expect(await page.getByRole('button', { name: 'Add money' }).isDisabled()).toBe(true);
+  await more.fill(suggested);
+  await page.getByText('The limit goes from Rs').waitFor();
   await sameAfterReload(page);
 
   await go('Undo everything');

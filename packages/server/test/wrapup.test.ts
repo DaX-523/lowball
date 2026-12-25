@@ -97,7 +97,7 @@ describe('the wrap-up message in the loop', () => {
   it('says what to do and how many replies are left, and comes before the pause', async () => {
     const { run, model, meter } = await job({ limit: 60_000, result: () => 'x'.repeat(4_000) });
     const { end, messages } = await run();
-    expect(end).toEqual({ status: 'paused', reason: 'limit' });
+    expect(end).toMatchObject({ status: 'paused', reason: 'limit' });
     const [at, ...more] = wrapUps(messages);
     expect(more).toEqual([]);
     const text = messages[at!]!.content as string;
@@ -126,10 +126,10 @@ describe('the wrap-up message in the loop', () => {
   it('comes again after the user adds money', async () => {
     const { run, meter, finishNext } = await job({ limit: 40_000, result: () => 'x'.repeat(4_000) });
     const first = await run();
-    expect(first.end).toEqual({ status: 'paused', reason: 'limit' });
+    expect(first.end).toMatchObject({ status: 'paused', reason: 'limit' });
     meter.addMoney(30_000);
     const second = await run(first);
-    expect(second.end).toEqual({ status: 'paused', reason: 'limit' });
+    expect(second.end).toMatchObject({ status: 'paused', reason: 'limit' });
     expect(second.steps).toBeGreaterThan(first.steps);
     expect(wrapUps(second.messages).length).toBe(2);
     meter.addMoney(50_000);
@@ -141,7 +141,7 @@ describe('the wrap-up message in the loop', () => {
   it('makes no call at all when the limit is too small for one', async () => {
     const { run, model, meter } = await job({ limit: 500, result: () => '' });
     const { end, steps, messages } = await run();
-    expect([end, steps]).toEqual([{ status: 'paused', reason: 'limit' }, 0]);
+    expect([end, steps]).toMatchObject([{ status: 'paused', reason: 'limit' }, 0]);
     expect([model.doGenerateCalls.length, meter.spent, wrapUps(messages).length]).toEqual([0, 0, 0]);
   });
 

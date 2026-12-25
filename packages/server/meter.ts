@@ -31,6 +31,8 @@ export type Meter = {
   outlook(messages: ModelMessage[]): { low: boolean; calls: number };
   /** How many input tokens too big the next call is. 0 or less means it fits. */
   overflow(messages: ModelMessage[]): number;
+  /** How much money is missing for the smallest next call. The user sees this at the limit. */
+  shortBy?(messages: ModelMessage[]): Micros;
 };
 
 export type ReserveMiss = { reserved: Micros; cost: Micros };
@@ -172,6 +174,10 @@ export class DealMeter implements Meter {
     const input = this.#worstInput(messages);
     const rates = ratesAt(this.#prices, input);
     return input - tokensFor(this.#left() - MIN_OUTPUT_TOKENS * rates.output, rates.dearestInput);
+  }
+
+  shortBy(messages: ModelMessage[]): Micros {
+    return picosToMicros(Math.max(0, holdBack(this.#prices, this.#worstInput(messages)) - this.#left()));
   }
 
   #left(): number {

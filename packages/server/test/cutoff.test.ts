@@ -100,7 +100,7 @@ describe('a reply that ran out of room', () => {
     const write = call('write_file', '{"path": "src/a.js", "content": "half');
     // Room for one call of 1,000 tokens at 5 micro-dollars each, and not for a second one.
     const { end, calls, meter, messages } = await job([cut([write], 0.0052)], 8_000);
-    expect(end).toEqual({ status: 'paused', reason: 'limit' });
+    expect(end).toMatchObject({ status: 'paused', reason: 'limit' });
     expect(calls).toBe(1);
     expect(file()).toBe(BEFORE);
     expect(meter.spent).toBe(5_200);

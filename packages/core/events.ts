@@ -96,7 +96,11 @@ export const JobEvent = z.discriminatedUnion('type', [
   on('diff', { patch: z.string(), files: z.array(FileChange) }),
   /** The user pressed Stop. The model call that is under way may still finish, so that its real cost is known. */
   on('stopping', { now: z.boolean() }),
-  on('paused', { reason: z.enum(['limit', 'repeat', 'busy', 'restart', 'user']), why: z.string().optional() }),
+  on('paused', {
+    reason: z.enum(['limit', 'repeat', 'busy', 'restart', 'user']), why: z.string().optional(),
+    /** At the limit: what is missing for one more call. */
+    short: amount.optional(),
+  }),
   /** Without `after`, the agent is still working. */
   on('checked', { before: TestRun, after: TestRun.optional() }),
   on('receipt', { receipt: Receipt }),

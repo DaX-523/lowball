@@ -30,7 +30,7 @@ export function Meter({ meter, sign }: { meter: NonNullable<JobView['meter']>; s
         {row('Spent', meter.spent, 'text-[clamp(3rem,14vw,4.25rem)]')}
         <div className="flex flex-wrap justify-between gap-4">
           {row('Limit', meter.limit, 'text-3xl')}
-          {row('Held for this call', meter.reserved, 'text-3xl')}
+          {row('Set aside for this reply', meter.reserved, 'text-3xl')}
         </div>
       </dl>
     </section>
@@ -63,20 +63,23 @@ export function CheckerStrip({ view }: { view: JobView }) {
 
 // ---------------------------------------------------------------- the route
 
-const DID: Record<string, string> = {
-  list_files: 'Listed files in', read_file: 'Read', search: 'Searched for', edit_file: 'Changed', write_file: 'Wrote',
-  run_command: 'Ran', finish: 'Finished', submit_brief: 'Sent the brief',
+/** What it did, and what it tried when it did not work. */
+const VERBS: Record<string, [did: string, tried: string]> = {
+  list_files: ['Listed files in', 'Tried to list files in'], read_file: ['Read', 'Tried to read'], search: ['Searched for', 'Tried to search for'],
+  edit_file: ['Changed', 'Tried to change'], write_file: ['Wrote', 'Tried to write'], run_command: ['Ran', 'Ran'],
+  finish: ['Finished', 'Tried to finish'], submit_brief: ['Sent the brief', 'Tried to send the brief'],
 };
 
 function ToolLine({ step }: { step: Step }) {
-  const verb = step.tool && DID[step.tool];
+  const verb = step.tool && VERBS[step.tool]?.[step.ok === false ? 1 : 0];
+  const cutOff = step.ok === false && /^(Not run|Stopped)/.test(step.preview);
   const rest = verb ? step.summary.slice(step.tool!.length).trim() : step.summary;
   const detail = step.tool === 'list_files' && (rest === '.' || rest === '') ? 'the whole repo' : rest;
   const line = (
     <>
       {verb && <span className="font-bold">{verb} </span>}
       <span className="break-words">{detail}</span>
-      {step.ok === false && <span className="font-bold"> (did not work)</span>}
+      {step.ok === false && <span className="font-bold"> ({cutOff ? 'stopped before it was done' : step.tool === 'run_command' ? 'it failed' : 'did not work'})</span>}
       {step.ok === null && <span className="text-ink"> (working)</span>}
     </>
   );
@@ -171,7 +174,7 @@ function FileDiff({ file, lines }: { file: FileChange; lines: Line[] }) {
 // ---------------------------------------------------------------- small things
 
 export function Problem({ children }: { children: ReactNode }) {
-  return <p role="alert" className="border-4 border-ink bg-paper p-3 font-semibold"><span className="wide font-extrabold">That did not work. </span>{children}</p>;
+  return <p role="alert" className="border-4 border-ink bg-paper p-3 font-semibold [overflow-wrap:anywhere]"><span className="wide font-extrabold">That did not work. </span>{children}</p>;
 }
 
 export function ActionError() {

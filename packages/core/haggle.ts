@@ -1,4 +1,4 @@
-import { show, USD, type Currency, type Micros } from './money.ts';
+import { showExact, USD, type Currency, type Micros } from './money.ts';
 import { price, type BidItem, type Calibration, type Kind, type PricedModel, type Quote } from './pricing.ts';
 
 export const MAX_OFFERS = 3;
@@ -65,7 +65,7 @@ export function answer(
   const all = bids.flatMap((bid) => choicesFor(bid, locked));
   const fits = all.filter((choice) => choice.quote.limit <= offer);
   const say = LINES[chosen.voice];
-  const money = (amount: Micros) => show(amount, currency);
+  const money = (amount: Micros) => showExact(amount, currency);
 
   if (all.length === 0) return { kind: 'none', choice: null, lowest: null, line: cannotLock(bids, locked) };
   // When the chosen bid lacks a locked kind, more money would not help, so the price is not the reason.
@@ -92,7 +92,7 @@ export function answer(
   const asked = money(lowest.quote.limit);
   // Amounts are rounded for the screen, so the offer and the lowest price can look the same.
   const same = asked === money(offer);
-  const enough = same ? ` An offer of ${asked.replace('under ', '')} is enough.` : '';
+  const enough = same ? ` An offer of ${asked} is enough.` : '';
   const line = `${no(same ? 'that' : money(offer))} ${who} is ${asked}.${enough} That buys: ${work(lowest)}. ${leftOut(lowest)}`;
   return { kind: 'none', choice: null, lowest, line };
 }

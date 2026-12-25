@@ -21,7 +21,8 @@ const PLANNED_OUTPUT = 1_500;
 
 /** What a bidder sends. There is nothing about money in it, and anything extra is dropped. */
 export const Bid = z.object({
-  approach: line(200).describe('How you would do it, in one or two sentences'),
+  // Asked for one or two sentences. Some models write more, and half a sentence helps nobody.
+  approach: line(400).describe('How you would do it, in one or two sentences'),
   risk: z.enum(['low', 'medium', 'high']),
   items: z.array(z.object({
     id: line(40).pipe(z.string().min(1)).describe('A short name, such as "fix-rounding"'),

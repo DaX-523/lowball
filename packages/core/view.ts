@@ -89,7 +89,11 @@ function apply(view: JobView, event: JobEvent): JobView {
     case 'wrap_up':
       return { ...view, wrapUp: event.calls };
     case 'meter':
-      return { ...view, meter: { spent: event.spent, reserved: event.reserved, limit: event.limit } };
+      return {
+        ...view, meter: { spent: event.spent, reserved: event.reserved, limit: event.limit },
+        // With more money, "money is getting short" is not true any more.
+        wrapUp: view.meter && event.limit > view.meter.limit ? null : view.wrapUp,
+      };
     case 'diff':
       return { ...view, diff: { patch: event.patch, files: event.files } };
     case 'stopping':

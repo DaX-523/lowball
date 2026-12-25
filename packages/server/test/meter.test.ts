@@ -11,6 +11,19 @@ const user = (bytes: number): ModelMessage => ({ role: 'user', content: 'x'.repe
 const usage = (inputTokens: number, outputTokens: number, cost?: number) => ({ inputTokens, outputTokens, cachedTokens: 0, cost });
 
 describe('reserve', () => {
+  it('says exactly how much is missing for one more call', () => {
+    const meter = new DealMeter({ limit: 4_000, prices: terra, fixedBytes: 1_000 });
+    const messages = [user(3_000)];
+    expect(meter.reserve(messages, 8_000, false)).toBeNull();
+    const short = meter.shortBy(messages);
+    expect(short).toBe(2_000 * 1.25 + 1_000 * 5 - 4_000);
+    meter.addMoney(short - 1);
+    expect(meter.reserve(messages, 8_000, false)).toBeNull();
+    meter.addMoney(1);
+    expect(meter.reserve(messages, 8_000, false)).toBe(1_000);
+    expect(meter.shortBy(messages)).toBe(0);
+  });
+
   it('holds back one token for every 2 bytes, at the dearest input price, plus the whole allowance', () => {
     const meter = new DealMeter({ limit: 1_000_000, prices: terra, fixedBytes: 1_000 });
     expect(meter.reserve([user(3_000)], 8_000, false)).toBe(8_000);

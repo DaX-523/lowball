@@ -18,7 +18,7 @@ const Kind = z.enum(['tests', 'docs', 'cleanup']);
 const bodies = {
   create: z.object({ repo: z.string().trim().min(1).max(4_000), job: z.string().trim().min(1).max(20_000) }),
   offer: z.object({ model: z.string(), amount, locked: z.array(Kind).max(3) }),
-  take: z.union([z.object({ model: z.string() }), z.object({ counter: z.literal(true) })]),
+  take: z.union([z.object({ model: z.string() }), z.object({ counter: z.number().int().min(1) })]),
   install: z.object({ run: z.boolean() }),
   stop: z.object({ now: z.boolean() }),
   choose: z.discriminatedUnion('do', [

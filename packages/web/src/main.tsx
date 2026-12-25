@@ -1,6 +1,7 @@
-import { StrictMode, useEffect } from 'react';
+import { StrictMode, useEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Bids, Scouting } from './bids.tsx';
+import { TestPrices, useMoney } from './money.tsx';
 import { Problem } from './parts.tsx';
 import { Review } from './review.tsx';
 import { Start } from './start.tsx';
@@ -34,11 +35,12 @@ function Header() {
           <label className="flex items-center gap-1.5 text-sm font-semibold">
             <span>Rs</span>
             <input type="number" min="1" max="1000" step="any" defaultValue={rupeesPerDollar} className="w-16 border-3 border-ink bg-paper px-1.5 py-1" aria-label="Rupees for one dollar"
+              onBlur={(event) => { event.target.value = String(useLowball.getState().rupeesPerDollar); }}
               onChange={(event) => { const rate = event.target.valueAsNumber; if (rate > 0 && rate <= 1000) setRate(rate); }} />
             <span>per $</span>
           </label>
         )}
-        <div className="flex divide-x-3 divide-ink border-3 border-ink" role="group" aria-label="Currency">{option('usd', '$', 'Dollars')}{option('inr', 'Rs', 'Rupees')}</div>
+        <div className="flex divide-x-3 divide-ink border-3 border-ink" role="group" aria-label="Currency">{option('usd', '$', '$, dollars')}{option('inr', 'Rs', 'Rs, rupees')}</div>
       </div>
     </header>
   );
@@ -61,15 +63,17 @@ function Job() {
       return view.deal ? <Working view={view} /> : <div className="max-w-xl"><Paused view={view} /></div>;
     default:
       if (view.receipt) return <Review view={view} />;
-      return <Ending title={view.state === 'failed' ? 'This job did not work' : 'Cancelled'} text={view.why ?? ''} />;
+      return <Ending title={view.state === 'failed' ? 'This job did not work' : 'Cancelled'} text={view.why ?? ''} cost={view.quoteCost} />;
   }
 }
 
-function Ending({ title, text }: { title: string; text: string }) {
+function Ending({ title, text, cost = 0 }: { title: string; text: string; cost?: number }) {
+  const { limit } = useMoney();
   return (
     <div className="grid max-w-3xl justify-items-start gap-5">
       <h1 className="text-[clamp(2rem,5vw,3.5rem)]">{title}</h1>
       <p className="text-lg break-words whitespace-pre-wrap">{text}</p>
+      {cost > 0 && <p className="text-lg">Scouting and bids cost {limit(cost)}. <TestPrices /></p>}
       <a href="#/" className="button">Start another job</a>
     </div>
   );
@@ -84,15 +88,23 @@ function App() {
     return () => removeEventListener('hashchange', follow);
   }, [open]);
   const says = jobId && view.job ? SAYS[view.state] : undefined;
+  // A click at the bottom can bring a whole new screen. Start at its top, also for the keyboard.
+  const main = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!says) return;
+    main.current?.focus({ preventScroll: true });
+    scrollTo(0, 0);
+  }, [says]);
   useEffect(() => { document.title = says ? `${says}: ${view.job!.job.slice(0, 60)}` : 'Lowball'; }, [says, view.job]);
   return (
     <>
       <Header />
       <p className="sr-only" role="status">{says}</p>
       {jobId === null ? <Start /> : (
-        <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-8 sm:py-8">
+        <main ref={main} tabIndex={-1} className="mx-auto max-w-[1440px] outline-none px-4 py-6 sm:px-8 sm:py-8">
           {link === 'lost' && view.job && <div className="mb-5"><Problem>The connection to Lowball is gone. Trying again. If you restarted it, open the new link that it printed.</Problem></div>}
-          {view.notes.map((note) => <p key={note} className="mb-4 font-semibold">{note}</p>)}
+          {/* The working and review screens place the notes themselves. */}
+          {(!view.deal || view.state === 'installing') && view.notes.map((note) => <p key={note} className="mb-4 font-semibold">{note}</p>)}
           <Job />
         </main>
       )}

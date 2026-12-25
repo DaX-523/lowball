@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dollarsToMicros, parseAmount, parseRate, picosToMicros, scaleUp, show, type Currency } from '../money.ts';
+import { dollarsToMicros, parseAmount, parseRate, picosToMicros, scaleUp, show, showExact, type Currency } from '../money.ts';
 import { seeded } from './helpers.ts';
 
 const INR: Currency = { code: 'inr', rupeesPerDollar: 89.37 };
@@ -53,11 +53,21 @@ describe('on the screen', () => {
     expect(show(1, INR)).toBe('under Rs 0.01');
   });
 
+  it('shows limits and offers with real digits, even under a cent', () => {
+    expect([1, 3_252, 10_000, 51_428, 181_000, 220_000].map((amount) => showExact(amount))).toEqual(['$0.0001', '$0.0033', '$0.01', '$0.0515', '$0.181', '$0.22']);
+    expect([0, 999_901, 1_000_000, 1_234_567].map((amount) => showExact(amount))).toEqual(['$0.00', '$1.00', '$1.00', '$1.24']);
+    expect([3_252, 51_428].map((amount) => showExact(amount, INR))).toEqual(['Rs 0.2907', 'Rs 4.60']);
+  });
+
+  it('never reads "0,03" as 3 dollars', () => {
+    for (const text of ['0,03', '$0,03', '1,5', '1,000', '1,00,000']) expect(parseAmount(text)).toBeNull();
+  });
+
   it('reads what people type', () => {
     for (const text of ['0.22', '$0.22', ' $ 0.22 ', '0.220']) expect(parseAmount(text)).toBe(220_000);
-    expect(parseAmount('Rs 1,787.40', INR)).toBe(20_000_000);
+    expect(parseAmount('Rs 1787.40', INR)).toBe(20_000_000);
     expect(parseAmount('₹89.37', INR)).toBe(1_000_000);
-    for (const text of ['', 'free', '-1', '1.2.3', '1e9', '.5', '99999999']) expect(parseAmount(text)).toBeNull();
+    for (const text of ['', 'free', '-1', '1.2.3', '1e9', '.5', '99999999', '0,03', '1,000', '1,787.40']) expect(parseAmount(text)).toBeNull();
   });
 
   it('offering the amount on the screen is always enough', () => {
@@ -66,6 +76,8 @@ describe('on the screen', () => {
       const amount = 10_000 + random(5_000_000);
       for (const currency of [undefined, INR]) {
         expect(parseAmount(show(amount, currency), currency)).toBeGreaterThanOrEqual(amount);
+        const small = random(200_000);
+        expect(parseAmount(showExact(small, currency), currency)).toBeGreaterThanOrEqual(small);
       }
     }
   });

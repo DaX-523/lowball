@@ -54,7 +54,7 @@ export type JobEvent =
 
 export type TestRun = { passed: boolean; result: CommandResult } | null;
 
-export type Pause = { reason: PauseReason; why?: string; spent: Micros; limit: Micros };
+export type Pause = { reason: PauseReason; why?: string; short?: Micros; spent: Micros; limit: Micros };
 /** `leave` ends `runDeal` without a result. The job can be carried on later, from its saved progress. */
 export type PauseChoice = { do: 'add'; amount: Micros } | { do: 'again' } | { do: 'stop' } | { do: 'leave' };
 

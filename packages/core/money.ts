@@ -50,9 +50,22 @@ export function show(amount: Micros, currency: Currency = USD): string {
   return `${symbol(currency)}${Math.floor(small / 100)}.${String(small % 100).padStart(2, '0')}`;
 }
 
-/** Reads what a user types, such as "0.22", "$0.22" or "Rs 18". null if it is not an amount. */
+/**
+ * For amounts that a user compares or types back, such as limits and offers. Under one dollar or
+ * rupee it has up to 4 decimals, so two deals under a cent do not look the same. Also rounds up.
+ */
+export function showExact(amount: Micros, currency: Currency = USD): string {
+  const parts = divideUp(amount * smallPerDollar(currency) * 100, MICROS_PER_DOLLAR);
+  if (parts >= 10_000) return show(amount, currency);
+  return `${symbol(currency)}0.${String(parts).padStart(4, '0').replace(/0{1,2}$/, '')}`;
+}
+
+/**
+ * Reads what a user types, such as "0.22", "$0.22" or "Rs 18". null if it is not an amount.
+ * A comma is refused: "0,03" is 3 cents in half of the world, and must never become 3 dollars.
+ */
 export function parseAmount(text: string, currency: Currency = USD): Micros | null {
-  const match = /^(?:\$|rs\.?|₹)?\s*(\d{1,6})(?:\.(\d+))?$/i.exec(text.trim().replaceAll(',', ''));
+  const match = /^(?:\$|rs\.?|₹)?\s*(\d{1,6})(?:\.(\d+))?$/i.exec(text.trim());
   if (!match) return null;
   const millionths = Number(match[1]! + (match[2] ?? '').slice(0, 6).padEnd(6, '0'));
   return Math.floor((millionths * 100) / smallPerDollar(currency));

@@ -151,6 +151,8 @@ Scouting and bidding have their own limit of 5 cents. It is split into parts tha
 ```
 npm start                    the real thing, with the key from .env
 LOWBALL_DEV=1 npm start      free models and test prices
+LOWBALL_MODEL=<id> npm start one paid model scouts, sends the only bid and does the work
+LOWBALL_CAP=0.05 npm start   the most that one job may cost, scouting and bids included
 npm run recorded             recorded replies: no key, no cost
 npm run recorded -- --heavy  the same, with longer replies, so a deal reaches its limit
 ```
@@ -173,6 +175,8 @@ npm run recorded -- --heavy  the same, with longer replies, so a deal reaches it
 **Two ways to stop.** "Stop" waits for the reply that is already being paid for, so the meter stays exact. "Stop now" cuts it off and keeps the full hold.
 
 **The token is in the path.** Any web page can send requests to `127.0.0.1`. A cookie would be sent along with them, but a token in the path has to be known. The `Host` check stops a domain that points to `127.0.0.1`, and the `Origin` check stops other pages. A second server on the same folder is refused, because each would think that the other one's jobs were cut off.
+
+**Every number is the same everywhere.** A limit is shown with the same digits on the bid, the meter and the receipt, and always rounded up. A first-time user saw $0.06 on a bid and 0.0515 on the meter, and trusted neither. See `playtest.md`.
 
 **Apply does not commit.** The changes land in the user's files, where they can look at them with their own tools and undo them. If one part does not fit, nothing is changed.
 

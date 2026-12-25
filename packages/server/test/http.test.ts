@@ -8,9 +8,10 @@ import { WebSocket } from 'ws';
 import type { JobState, NumberedEvent } from '@lowball/core/events.ts';
 import { addEvents, EMPTY_VIEW, type JobView } from '@lowball/core/view.ts';
 import type { LocalServer } from '../http.ts';
-import { openLowball } from '../main.ts';
+import { openLowball, type LowballOptions } from '../main.ts';
 import { connectDocker } from '../sandbox.ts';
 import { gitIn, makeRepo, sampleFiles, snapshot, tempDir } from './helpers.ts';
+import { modelList, recording } from './replay.ts';
 import { recordedOpenRouter } from './serve-recorded.ts';
 
 const cleanups: Array<() => unknown> = [];
@@ -20,10 +21,10 @@ afterEach(async () => {
 
 type Target = Pick<LocalServer, 'url'>;
 
-async function open(options: Parameters<typeof recordedOpenRouter>[0] = {}, home = tempDir()) {
+async function open(options: Parameters<typeof recordedOpenRouter>[0] = {}, home = tempDir(), other: Partial<LowballOptions> = {}) {
   const webRoot = tempDir();
   fs.writeFileSync(path.join(webRoot, 'index.html'), '<title>Lowball</title>');
-  const server = await openLowball({ connection: { apiKey: 'sk-or-secret', fetch: recordedOpenRouter(options) }, dev: true, home, port: 0, webRoot, retryDelayMs: 0 });
+  const server = await openLowball({ connection: { apiKey: 'sk-or-secret', fetch: recordedOpenRouter(options) }, dev: true, home, port: 0, webRoot, retryDelayMs: 0, ...other });
   let closed = false;
   const close = async () => { if (!closed) { closed = true; await server.close(); } };
   cleanups.push(close);
@@ -158,13 +159,13 @@ describe('a job over HTTP', () => {
     expect(bids.bids.map((bid) => bid.model).sort()).toEqual([cheap, flint, nemotron].sort());
     expect(bids.brief?.testCommand).toBe('npm test');
 
-    expect((await post(server, `jobs/${id}/take`, { counter: true })).status).toBe(409);
+    expect((await post(server, `jobs/${id}/take`, { counter: 1 })).status).toBe(409);
     await post(server, `jobs/${id}/offer`, { model: nemotron, amount: 190_000, locked: ['tests'] });
     const offered = await screen.until((view) => view.offers.at(-1)?.counter != null);
     expect(offered.offers[0]!.counter).toMatchObject({ kind: 'less', choice: { removed: [{ kind: 'docs' }] } });
-    expect((await post(server, `jobs/${id}/take`, { counter: true })).status).toBe(200);
+    expect((await post(server, `jobs/${id}/take`, { counter: 1 })).status).toBe(200);
     // A second click on the same button does nothing.
-    expect((await post(server, `jobs/${id}/take`, { counter: true })).status).toBe(409);
+    expect((await post(server, `jobs/${id}/take`, { counter: 1 })).status).toBe(409);
 
     // A reload in the middle: a new page gets everything, and one that was away gets the rest.
     const middle = await screen.until((view) => view.steps.length >= 4);
@@ -212,7 +213,7 @@ describe('a job over HTTP', () => {
 
     fs.writeFileSync(path.join(repo, 'src/time.js'), 'export const mine = 1;\n');
     const clash = await post(server, `jobs/${id}/apply`);
-    expect([clash.status, clash.body.error]).toEqual([409, expect.stringContaining('Nothing was applied.')]);
+    expect([clash.status, clash.body.error]).toEqual([409, expect.stringMatching(/^Nothing was applied, .*: src\/time\.js\. Put your own changes to them aside/)]);
     expect(fs.readFileSync(path.join(repo, 'src/time.js'), 'utf8')).toBe('export const mine = 1;\n');
     expect(fs.existsSync(path.join(repo, 'test/time.test.js'))).toBe(false);
     expect(screen.view().state).toBe('review');
@@ -232,6 +233,21 @@ describe('a job over HTTP', () => {
 });
 
 describe('pauses over HTTP', () => {
+  it('one model can do everything, and no click takes a job over its cap', async () => {
+    const replies = recording('paid-deepseek');
+    let turn = 0;
+    const fetch = (async (input: string | URL | Request) => String(input).endsWith('/models')
+      ? Response.json({ data: modelList() })
+      : Response.json(replies[Math.min(turn++, replies.length - 1)]!.body)) as typeof globalThis.fetch;
+    const server = await open({}, tempDir(), { dev: false, connection: { apiKey: 'x', fetch }, onlyModel: 'deepseek/deepseek-v4.1-flash-1214', cap: 1_000 });
+    const { id, screen } = await begin(server);
+    const view = await screen.state('haggling');
+    expect(view.bids.length).toBe(1);
+    const refused = await post(server, `jobs/${id}/take`, { model: view.bids[0]!.model });
+    expect([refused.status, refused.body.error]).toEqual([409, expect.stringMatching(/^With this, the job could cost \$0\.00\d+, and your cap is \$0\.001 for each job\.$/)]);
+    expect(screen.view().state).toBe('haggling');
+  });
+
   it('a job that reaches its limit pauses, and goes on with more money', async () => {
     const server = await open({ heavy: true });
     const { id, screen } = await begin(server);

@@ -260,7 +260,9 @@ export async function applyPatch(ws: Workspace, branch: string | null): Promise<
   }
   const applied = await tryGit(['apply', '--whitespace=nowarn', patchFile(ws)], ws.repo);
   if (applied.code !== 0) {
-    throw new WorkspaceError(`Your files have changed since this job started, and the changes do not fit any more. Nothing was applied. Git said: ${applied.stderr.trim()}`);
+    const inTheWay = new Set([...applied.stderr.matchAll(/^error: (?:patch failed: )?(.+?)(?::\d+$|: )/gm)].map((match) => match[1]!));
+    const which = inTheWay.size > 0 ? [...inTheWay].join(', ') : applied.stderr.trim();
+    throw new WorkspaceError(`Nothing was applied, because your own files are not as they were in the commit that this job started from: ${which}. Put your own changes to them aside, for example with git stash, then apply again.`);
   }
 }
 

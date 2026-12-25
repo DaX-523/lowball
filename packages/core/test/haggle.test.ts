@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { answer, choicesFor, type Choice, type PricedBid } from '../haggle.ts';
-import { show } from '../money.ts';
+import { parseAmount, showExact } from '../money.ts';
 import type { BidItem, Kind } from '../pricing.ts';
 import { bidders, bidFrom, item, seeded } from './helpers.ts';
 
@@ -28,7 +28,7 @@ describe('an offer', () => {
     const over = answer(price * 3, bids, [], middle);
     expect(over.choice?.quote.limit).toBe(price);
     expect(over.line).toContain('more than I asked for');
-    expect(over.line).toContain(show(price));
+    expect(over.line).toContain(showExact(price));
   });
 
   it('is compared with the limit, not with the likely range', () => {
@@ -42,7 +42,7 @@ describe('an offer', () => {
     const { choice, line, kind } = answer(asking(bids[2]!) - 1, bids, [], strong);
     expect(kind).toBe('less');
     expect(kinds(choice)).toEqual(['core', 'tests']);
-    expect(line).toBe(`I can keep it to ${show(choice!.quote.limit)} if I do less. I will fix the login timeout and add 3 tests. Left out: tidy session.ts.`);
+    expect(line).toBe(`I can keep it to ${showExact(choice!.quote.limit)} if I do less. I will fix the login timeout and add 3 tests. Left out: tidy session.ts.`);
   });
 
   it('goes to another model only when the chosen one cannot do it', () => {
@@ -50,7 +50,7 @@ describe('an offer', () => {
     expect(kind).toBe('other');
     expect(choice?.model).toBe(cheap);
     expect(line).toContain("I would not finish the job for $0.02");
-    expect(line).toContain('DeepSeek Flash can, for under $0.01 at most');
+    expect(line).toContain(`DeepSeek Flash can, for ${showExact(choice!.quote.limit)} at most`);
   });
 
   it('names the lowest price and what it buys when nothing fits', () => {
@@ -58,15 +58,23 @@ describe('an offer', () => {
     expect([kind, choice]).toEqual(['none', null]);
     expect(lowest?.model).toBe(middle);
     expect(kinds(lowest)).toEqual(['core']);
-    expect(line).toContain(`The lowest price is from GPT-6.1 Terra. It is ${show(lowest!.quote.limit)}. That buys: fix the login timeout. Left out: add 3 tests and update the README.`);
+    expect(line).toContain(`The lowest price is from GPT-6.1 Terra. It is ${showExact(lowest!.quote.limit)}. That buys: fix the login timeout. Left out: add 3 tests and update the README.`);
     // That lowest price is a limit, and offering it works.
     expect(answer(lowest!.quote.limit, withoutCheap, [], middle).choice).toEqual(lowest);
   });
 
-  it('does not say "not for $0.01, my lowest price is $0.01"', () => {
-    const { line } = answer(1, bids, [], cheap);
-    expect(line).toContain("Can't do it for that. My lowest price is under $0.01. An offer of $0.01 is enough.");
-    expect(answer(10_000, bids, [], cheap).choice).not.toBeNull();
+  it('shows real numbers under a cent, so the user can haggle over them', () => {
+    const { lowest, line } = answer(1_500, bids, [], cheap);
+    expect(line).toContain(`Can't do it for $0.0015. My lowest price is ${showExact(lowest!.quote.limit)}.`);
+    expect(line).not.toContain('under');
+  });
+
+  it('does not say "not for $0.0021, my lowest price is $0.0021"', () => {
+    const lowest = answer(1, bids, [], cheap).lowest!.quote.limit;
+    const { line } = answer(lowest - 1, bids, [], cheap);
+    const asked = showExact(lowest);
+    if (showExact(lowest - 1) === asked) expect(line).toContain(`Can't do it for that. My lowest price is ${asked}. An offer of ${asked} is enough.`);
+    expect(answer(parseAmount(asked)!, bids, [], cheap).choice).not.toBeNull();
   });
 });
 
@@ -142,7 +150,7 @@ it('holds these rules for 400 random haggles', () => {
       expect([...choice.items, ...choice.removed].map((entry) => entry.id).sort()).toEqual(bid.items.map((entry) => entry.id).sort());
       // Whatever was removed is named, and nothing is hidden.
       for (const entry of choice.removed) expect(line.split('Left out:')[1]).toContain(entry.title.toLowerCase());
-      expect(line).toContain(show(choice.quote.limit));
+      expect(line).toContain(showExact(choice.quote.limit));
       // A higher offer never gets a smaller scope from the same model.
       const own = choice.model === chosen.model;
       if (own) {

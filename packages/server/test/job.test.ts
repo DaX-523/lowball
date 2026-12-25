@@ -159,7 +159,7 @@ describe('a limit that is too small', () => {
     const home = tempDir();
     const result = await start(makeRepo(sampleFiles()), home, [], { limit: 9_000, model: scripted(steps, 0.002) });
     jobs.push({ id: result.ws.id, home });
-    expect(result.end).toEqual({ status: 'paused', reason: 'limit' });
+    expect(result.end).toMatchObject({ status: 'paused', reason: 'limit' });
     expect(result.spent).toBeLessThanOrEqual(9_000);
     expect(result.steps).toBeLessThan(steps.length);
   });

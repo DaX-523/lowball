@@ -1,6 +1,6 @@
 import type { JobEvent, JobState, NumberedEvent, TestReport } from '@lowball/core/events.ts';
 import { answer, MAX_OFFERS, type Choice } from '@lowball/core/haggle.ts';
-import type { Micros } from '@lowball/core/money.ts';
+import { showExact, type Micros } from '@lowball/core/money.ts';
 import { plannedReply, price, type Kind } from '@lowball/core/pricing.ts';
 import type { LoopEvent } from './agent/loop.ts';
 import { collectBids, plannedBidCost, QUOTE_LIMIT } from './bids.ts';
@@ -10,7 +10,7 @@ import {
   firstMessage, installPackages, prepareJob, reopenJob, undoJob, workOnDeal,
   type Deal, type JobResult, type PauseChoice, type Prepared, type TestRun,
 } from './jobs.ts';
-import { lineUp, openModel, type Connection, type Lineup } from './models.ts';
+import { lineUp, lineUpOne, openModel, type Connection, type Lineup } from './models.ts';
 import { freeRequests, type FreeRequests } from './openrouter.ts';
 import { loadPrices } from './prices.ts';
 import { makeReceipt } from './receipt.ts';
@@ -41,6 +41,10 @@ export type RunnerOptions = {
   dev: boolean;
   home: string;
   retryDelayMs?: number | undefined;
+  /** One paid model does everything: it scouts, sends the only bid and does the work. */
+  onlyModel?: string | undefined;
+  /** The most that one job may cost: scouting, bids and work together. */
+  cap?: Micros | undefined;
 };
 
 export type Choose = { do: 'add'; amount: Micros } | { do: 'again' } | { do: 'keep' } | { do: 'undo' };
@@ -119,18 +123,18 @@ export class Runner {
     this.#append(id, [{ type: 'offer', model, amount, locked }, { type: 'counter', kind, choice, lowest, line }]);
   }
 
-  /** A whole bid by its model, or the last counter-offer. */
-  take(id: string, what: { model: string } | { counter: true }): void {
-    const { saved } = this.#need(id, 'haggling');
+  /** A whole bid by its model, or the answer to the user's first, second or third offer. Prices are frozen, so all of them still stand. */
+  take(id: string, what: { model: string } | { counter: number }): void {
+    const { saved, quoteCost } = this.#need(id, 'haggling');
     let choice: Choice | null | undefined;
     if ('counter' in what) {
-      // An offer that nobody could take does not cancel an earlier counter-offer.
-      choice = this.#options.store.events(id).flatMap(({ event }) => (event.type === 'counter' && event.choice ? [event.choice] : [])).at(-1);
+      choice = this.#options.store.events(id).flatMap(({ event }) => (event.type === 'counter' ? [event.choice] : []))[what.counter - 1];
     } else {
       const bid = saved.bids.find((entry) => entry.model === what.model);
       choice = bid && { model: bid.model, name: bid.name, items: bid.items, removed: [], quote: price(bid.items, bid, bid.calibration) };
     }
     if (!choice) throw new NotNow('There is no such deal to take.');
+    this.#keepCap(quoteCost + choice.quote.limit);
     const bid = saved.bids.find((entry) => entry.model === choice.model)!;
     const { model, name, items, removed, quote } = choice;
     const notIncluded = removed.map((item) => item.title);
@@ -196,6 +200,7 @@ export class Runner {
     }
     const last = this.#options.store.events(id).findLast(({ event }) => event.type === 'paused')?.event;
     if (choice.do === 'again' && last?.type === 'paused' && last.reason === 'limit') throw new NotNow('Add money first. The next call could cross the limit.');
+    if (choice.do === 'add') this.#keepCap(row.quoteCost + row.money!.limit + choice.amount);
     if (choice.do === 'keep' && !row.progress) throw new NotNow('There is no work to keep yet. Carry on, or undo everything.');
     this.#append(id, [{ type: 'state', state: 'running' }]);
     this.#start(id, (live) => this.#work(id, live, choice.do === 'keep' ? { do: 'stop' } : choice));
@@ -257,6 +262,7 @@ export class Runner {
     const signal = live.now.signal;
     const { lineup } = await this.#lineup();
     let spent = quoteCost;
+    const quoteLimit = Math.min(QUOTE_LIMIT, this.#options.cap ?? QUOTE_LIMIT);
     let { brief, task } = saved;
     const onEvent = (event: LoopEvent) => this.#fromLoop(id, event);
     const pauseWith = (why: string) => this.#append(id, [
@@ -268,7 +274,7 @@ export class Runner {
       try {
         const found = await scout({
           job, ws, sandbox, worker: lineup.scout, connection, retryDelayMs, signal, onEvent,
-          limit: QUOTE_LIMIT - plannedBidCost(lineup.bidders) - spent, resume: this.#scouts.get(id),
+          limit: quoteLimit - plannedBidCost(lineup.bidders) - spent, resume: this.#scouts.get(id),
         });
         spent += found.spent;
         store.update(id, { quoteCost: spent });
@@ -293,7 +299,7 @@ export class Runner {
     const result = await collectBids({
       job, brief, task, testCommand: brief.testCommand, bidders: lineup.bidders, connection, retryDelayMs, signal,
       // Read now, so a quote cannot move while the user haggles.
-      calibrationFor: await loadCalibration(home), limit: QUOTE_LIMIT - spent,
+      calibrationFor: await loadCalibration(home), limit: quoteLimit - spent,
       onEvent: (_bidder, event) => { if (event.type === 'waiting') onEvent(event); },
     });
     if (signal.aborted) return;
@@ -339,8 +345,8 @@ export class Runner {
             return this.#fromLoop(id, event);
         }
       },
-      onPause: async ({ reason, why }) => {
-        this.#append(id, [{ type: 'paused', reason, ...(why && { why }) }, { type: 'state', state: 'paused' }]);
+      onPause: async ({ reason, why, short }) => {
+        this.#append(id, [{ type: 'paused', reason, ...(why && { why }), ...(short && { short }) }, { type: 'state', state: 'paused' }]);
         return { do: 'leave' };
       },
     });
@@ -364,12 +370,17 @@ export class Runner {
   // -------------------------------------------------------------- helpers
 
   async #lineup(): Promise<{ lineup: Lineup; notes: string[] }> {
-    const { connection, dev, home } = this.#options;
+    const { connection, dev, home, onlyModel } = this.#options;
     const book = await loadPrices({ home, ...(connection.fetch && { fetch: connection.fetch }) });
-    const lineup = lineUp(book, dev);
+    const lineup = onlyModel ? lineUpOne(book, onlyModel) : lineUp(book, dev);
     const notes = lineup.missing.map((why) => `Not bidding: ${why}.`);
     if (book.old) notes.push(`The price list could not be loaded, so prices are from ${book.savedAt.toISOString().slice(0, 10)}.`);
     return { lineup, notes };
+  }
+
+  #keepCap(total: Micros): void {
+    const { cap } = this.#options;
+    if (cap !== undefined && total > cap) throw new NotNow(`With this, the job could cost ${showExact(total)}, and your cap is ${showExact(cap)} for each job.`);
   }
 
   #need(id: string, ...states: JobState[]): JobRow {

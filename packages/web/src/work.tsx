@@ -22,7 +22,7 @@ export function Installing({ view }: { view: JobView }) {
         {install.output && <pre className="mt-4 max-h-72 overflow-auto border-t-3 border-ink pt-3 font-sans text-sm break-words whitespace-pre-wrap" tabIndex={0}>{install.output}</pre>}
       </div>
       <ActionError />
-      <div className="flex flex-wrap gap-3">
+      <div className="panel flex flex-wrap gap-3 p-5">
         {!running && <button className="button button-main" disabled={sending} onClick={() => void act('install', { run: true })}>{failed ? 'Run it again' : 'Run it with a network'}</button>}
         {!running && <button className="button" disabled={sending} onClick={() => void act('install', { run: false })}>Go on without it</button>}
         <button className="button" disabled={sending} onClick={() => void act('stop', { now: true })}>{running ? 'Stop' : 'Cancel the job'}</button>
@@ -54,6 +54,7 @@ export function Working({ view }: { view: JobView }) {
         )}
       </div>
 
+      {view.notes.map((note) => <p key={note} className="font-semibold">{note}</p>)}
       <div className="grid items-start gap-6 lg:grid-cols-[25rem_minmax(0,1fr)] lg:gap-8">
         <div className="grid min-w-0 gap-6">
           <Meter meter={meter} sign={paused ? 'Paused' : stopping ? 'Stopping' : 'Running'} />
@@ -94,8 +95,13 @@ export function Paused({ view }: { view: JobView }) {
   const reason = view.paused?.reason ?? 'user';
   const working = view.deal !== null;
   const held = view.meter?.reserved ?? 0;
+  const left = view.meter ? view.meter.limit - view.meter.spent : 0;
+  const short = view.paused?.short;
   const [title, text, again] = {
-    limit: ['This job is at its limit', 'The next call could cost more than what is left, so it was not sent.', ''],
+    limit: [
+      'This job is at its limit',
+      `The next reply could cost more than the ${money.symbol}${money.exact(left)} that is left, so nobody asked for it.${short ? ` One more reply needs at least ${money.limit(short)} more.` : ''}`, '',
+    ],
     busy: ['The model cannot work right now', view.paused?.why ?? 'The provider is too busy.', 'Try again'],
     repeat: ['The agent is stuck', 'It was making the same call again and again.', 'Let it go on'],
     restart: ['Lowball was restarted', 'This job was cut off in the middle. Nothing goes on until you say so.', 'Carry on'],
@@ -104,14 +110,22 @@ export function Paused({ view }: { view: JobView }) {
   return (
     <section className="panel p-5" aria-labelledby="paused" role="region">
       <h2 id="paused" className="text-2xl">{title}</h2>
-      <p className="mt-2">{text}</p>
+      <p className="mt-2">{text} {reason === 'limit' && <TestPrices />}</p>
       {held > 0 && <p className="mt-2">One call had no answer yet. Nobody knows what it cost, so its full {money.symbol}{money.exact(held)} stays counted. <TestPrices /></p>}
       <div className="mt-4 grid gap-3">
         <ActionError />
         {reason === 'limit' ? <AddMoney view={view} />
           : <button className="button button-main" disabled={sending} onClick={() => void act('choose', { do: 'again' })}>{again}</button>}
-        {working && view.steps.length > 0 && <button className="button" disabled={sending} onClick={() => void act('choose', { do: 'keep' })}>Keep the work so far</button>}
+        {working && view.steps.length > 0 && (
+          <div className="grid gap-1">
+            <button className="button" disabled={sending} onClick={() => void act('choose', { do: 'keep' })}>Keep the work so far</button>
+            <p>Runs your tests and shows you the changes. Your files stay as they are until you apply them.</p>
+          </div>
+        )}
+        <div className="grid gap-1">
         <SureButton label={working ? 'Undo everything' : 'Cancel the job'} sure={working ? 'Yes, undo everything' : 'Yes, cancel it'} disabled={sending} onSure={() => void act('choose', { do: 'undo' })} />
+        {working && <p>Deletes the copy that the agent worked on. Your own files were never changed.</p>}
+        </div>
       </div>
     </section>
   );
@@ -120,8 +134,9 @@ export function Paused({ view }: { view: JobView }) {
 function AddMoney({ view }: { view: JobView }) {
   const { act, sending } = useLowball();
   const money = useMoney();
-  // A place to start: half of the first limit again.
-  const [text, setText] = useState(() => money.price((view.deal?.limit ?? 0) / 2).replace(/^under /, '').replace(money.symbol, ''));
+  const limit = view.meter?.limit ?? 0;
+  // A place to start: half of the first limit again, or enough for a few more replies.
+  const [text, setText] = useState(() => money.limit(Math.ceil(Math.max((view.deal?.limit ?? 0) / 2, (view.paused?.short ?? 0) * 3))).replace(money.symbol, ''));
   const amount = parseAmount(text, money.currency);
   const send = (event: FormEvent) => {
     event.preventDefault();
@@ -133,10 +148,13 @@ function AddMoney({ view }: { view: JobView }) {
       <div className="flex flex-wrap gap-3">
         <div className="flex min-w-0 flex-1 basis-32 items-stretch border-3 border-ink bg-paper focus-within:outline-4 focus-within:outline-offset-3 focus-within:outline-ink">
           <span className="grid place-items-center border-r-3 border-ink px-3 font-bold" aria-hidden="true">{money.symbol.trim()}</span>
-          <input id="more" className="min-h-12 w-full min-w-0 px-3 outline-none" inputMode="decimal" autoComplete="off" value={text} onChange={(event) => setText(event.target.value)} />
+          <input id="more" className="min-h-12 w-full min-w-0 px-3 outline-none" inputMode="decimal" autoComplete="off" value={text} aria-invalid={!amount} aria-describedby="more-says" onChange={(event) => setText(event.target.value)} />
         </div>
         <button className="button button-main" disabled={sending || !amount}>Add money</button>
       </div>
+      <p id="more-says" role="status">
+        {amount ? <>The limit goes from {money.limit(limit)} to <strong>{money.limit(limit + amount)}</strong>.</> : `Type an amount such as ${money.currency.code === 'usd' ? '0.05' : '4.50'}, with a point and no commas.`}
+      </p>
     </form>
   );
 }

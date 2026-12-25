@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
 import { answer, MAX_OFFERS, type Choice } from '@lowball/core/haggle.ts';
-import { parseAmount, show, type Micros } from '@lowball/core/money.ts';
+import { parseAmount, show, showExact, type Micros } from '@lowball/core/money.ts';
 import { plannedReply, price, type Kind, type Quote } from '@lowball/core/pricing.ts';
 import { collectBids, plannedBidCost, QUOTE_LIMIT, type BidResult } from './bids.ts';
 import { loadCalibration } from './calibration.ts';
@@ -251,15 +251,15 @@ export async function haggle(io: Pick<Io, 'ask'>, { say }: Pick<Screen, 'say'>, 
     bids.forEach((bid, index) => {
       const quote = price(bid.items, bid, bid.calibration);
       say(`\n${index + 1}  ${bid.name}, risk ${bid.risk}`);
-      say(`   Limit ${show(quote.limit)}. Likely cost ${range(quote)}.`);
+      say(`   Limit ${showExact(quote.limit)}. Likely cost ${range(quote)}.`);
       for (const item of bid.items) say(`   ${(item.kind + (locked.has(item.kind) ? ' (locked)' : '')).padEnd(18)}${item.title}`);
     });
-    say(`\nThe limit is the most you can pay for the work. Scouting and bids cost ${show(spent)} on top.\n${HELP}`);
+    say(`\nThe limit is the most you can pay for the work. Scouting and bids cost ${showExact(spent)} on top.\n${HELP}`);
   };
   /** With --cap, a deal must also fit in what is left of the cap. */
   const fits = (choice: Choice) => {
     if (choice.quote.limit <= most) return true;
-    say(`That deal has a limit of ${show(choice.quote.limit)}, and only ${show(most)} of your cap is left. Offer less.`);
+    say(`That deal has a limit of ${showExact(choice.quote.limit)}, and only ${showExact(most)} of your cap is left. Offer less.`);
     return false;
   };
   showBids();
@@ -288,7 +288,7 @@ export async function haggle(io: Pick<Io, 'ask'>, { say }: Pick<Screen, 'say'>, 
       }
     } else if (word === 'offer' && bid) {
       const offer = parseAmount(rest.slice(1).join(' '));
-      if (!offer) say('Type an amount in dollars, for example "offer 2 0.05".');
+      if (!offer) say('Type an amount in dollars with a point and no commas, for example "offer 2 0.05".');
       else if (offers >= MAX_OFFERS) say(`You have made your ${MAX_OFFERS} offers. Take a bid or the last counter-offer, or quit.`);
       else {
         offers++;
@@ -297,7 +297,7 @@ export async function haggle(io: Pick<Io, 'ask'>, { say }: Pick<Screen, 'say'>, 
         // An offer that nobody can take does not cancel an earlier counter-offer.
         if (reply.choice) {
           counter = reply.choice;
-          say(`Type "take" to accept: ${counter.name}, limit ${show(counter.quote.limit)}.`);
+          say(`Type "take" to accept: ${counter.name}, limit ${showExact(counter.quote.limit)}.`);
         }
       }
     } else say(HELP);
