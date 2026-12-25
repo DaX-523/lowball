@@ -99,7 +99,7 @@ async function start(io: Io, only: string | undefined): Promise<Setup> {
   const fetch = io.env.LOWBALL_RECORD ? recordTo(io.env.LOWBALL_RECORD, io.fetch) : io.fetch;
   const connection: Connection = { apiKey, fetch };
 
-  const book = await loadPrices({ ...(io.home && { home: io.home }), ...(io.fetch && { fetch: io.fetch }) });
+  const book = await loadPrices({ fresh: true, ...(io.home && { home: io.home }), ...(io.fetch && { fetch: io.fetch }) });
   if (book.old) say(`The price list could not be loaded, so prices are from ${book.savedAt.toISOString().slice(0, 10)}.`);
   if (only && dev) throw new Error('--model without --limit is for paid models. In dev mode, the models come from models.json.');
   const lineup = only ? lineUpOne(book, only) : lineUp(book, dev);
@@ -230,7 +230,7 @@ async function scoutUntilDone(setup: Setup, { ws }: Prepared, sandbox: Sandbox, 
       throw new Error(`Scouting did not work. ${why} Your repo is as it was.`);
     }
     say(`  ${end.why}`);
-    if (!(await yes('Try the scout again?'))) throw new Error('Scouting stopped, because the model is busy. Your repo is as it was.');
+    if (!(await yes('Try the scout again?'))) throw new Error('Scouting stopped, because the model cannot work right now. Your repo is as it was.');
     resume = found.result;
   }
 }

@@ -260,7 +260,7 @@ export class Runner {
     const prepared = fresh ?? (await reopenJob(id, home));
     const { ws } = prepared;
     const signal = live.now.signal;
-    const { lineup } = await this.#lineup();
+    const { lineup } = await this.#lineup(true);
     let spent = quoteCost;
     const quoteLimit = Math.min(QUOTE_LIMIT, this.#options.cap ?? QUOTE_LIMIT);
     let { brief, task } = saved;
@@ -369,9 +369,9 @@ export class Runner {
 
   // -------------------------------------------------------------- helpers
 
-  async #lineup(): Promise<{ lineup: Lineup; notes: string[] }> {
+  async #lineup(fresh = false): Promise<{ lineup: Lineup; notes: string[] }> {
     const { connection, dev, home, onlyModel } = this.#options;
-    const book = await loadPrices({ home, ...(connection.fetch && { fetch: connection.fetch }) });
+    const book = await loadPrices({ fresh, home, ...(connection.fetch && { fetch: connection.fetch }) });
     const lineup = onlyModel ? lineUpOne(book, onlyModel) : lineUp(book, dev);
     const notes = lineup.missing.map((why) => `Not bidding: ${why}.`);
     if (book.old) notes.push(`The price list could not be loaded, so prices are from ${book.savedAt.toISOString().slice(0, 10)}.`);

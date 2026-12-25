@@ -77,7 +77,7 @@ describe('a busy provider', () => {
     const back = await call([inside(429), good]);
     expect([back.result.kind, back.tries]).toEqual(['reply', 2]);
     const gone = await call([inside(404), good]);
-    expect([gone.result.kind, gone.tries]).toEqual(['failed', 1]);
+    expect([gone.result.kind, gone.tries]).toEqual(['busy', 1]);
   });
 });
 
@@ -149,9 +149,9 @@ describe('a failed call and its cost', () => {
   });
 
   it.each([[401, 'did not accept the key'], [402, 'out of credit'], [404, 'No provider offers this model at the agreed price']])(
-    'fails at once on HTTP %i and says why', async (status, why) => {
+    'pauses at once on HTTP %i, costs nothing and says why', async (status, why) => {
       const { result, tries, meter } = await call([{ model: ID, status, headers: {}, body: { error: { code: status, message: 'no' } } }, good]);
-      expect(result).toMatchObject({ kind: 'failed', why: expect.stringContaining(why) });
+      expect(result).toMatchObject({ kind: 'busy', why: expect.stringContaining(why) });
       expect([tries, meter.spent]).toEqual([1, 0]);
     });
 });

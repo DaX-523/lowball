@@ -41,6 +41,17 @@ describe('the 24-hour cache', () => {
     expect(fs.readdirSync(home)).toEqual(['prices.json']); // No drafts are left behind.
   });
 
+  it('a new job asks for the list again, and uses the copy only when there is no answer', async () => {
+    const home = tempDir();
+    await loadPrices({ home, fetch: answers(list()), now: () => START });
+    const soon = { home, fresh: true, now: () => START + HOUR };
+    expect(await loadPrices({ ...soon, fetch: offline() })).toMatchObject({ source: 'cache', old: false });
+    const book = await loadPrices({ ...soon, fetch: answers(list('0.000004')) });
+    expect([book.source, inputOf(book)]).toEqual(['live', 4_000_000]);
+    // The new list is the saved copy now.
+    expect(inputOf(await loadPrices({ home, fetch: offline(), now: () => START + HOUR }))).toBe(4_000_000);
+  });
+
   it.each([
     ['is broken', '{"savedAt": "2027-01-0'],
     ['is empty', JSON.stringify({ savedAt: new Date(START).toISOString(), data: [] })],

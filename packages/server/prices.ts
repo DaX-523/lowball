@@ -30,20 +30,27 @@ export type PriceBook = {
   pricesOf(id: string): ModelPrices | null;
 };
 
-export type PriceOptions = { home?: string; now?: () => number; fetch?: typeof globalThis.fetch };
+export type PriceOptions = {
+  /** Ask for today's list even if there is a saved copy. The copy is then only for when the list cannot be loaded. */
+  fresh?: boolean;
+  home?: string; now?: () => number;
+  fetch?: typeof globalThis.fetch;
+};
 
 /**
- * The prices to quote with. In order: a saved copy under 24 hours old, the live list, and then
+ * The prices to quote with. A new job asks for fresh ones: the cheapest provider of a model can
+ * change its price within a day, and then nobody takes our old one. In order: a saved copy under 24 hours old, the live list, and then
  * the newest of the old copy and the snapshot. It never fails: the snapshot is always there.
  */
 export async function loadPrices(options: PriceOptions = {}): Promise<PriceBook> {
-  const { home = defaultHome(), now = Date.now, fetch = globalThis.fetch } = options;
+  const { fresh = false, home = defaultHome(), now = Date.now, fetch = globalThis.fetch } = options;
   const file = path.join(home, 'prices.json');
 
   const cached = await readCache(file);
   // A date in the future means the clock was wrong at some point, so its age is unknown.
   const age = cached ? now() - Date.parse(cached.savedAt) : Infinity;
-  if (cached && age >= 0 && age < MAX_AGE) return book('cache', cached, false);
+  const recent = cached && age >= 0 && age < MAX_AGE;
+  if (recent && !fresh) return book('cache', cached, false);
 
   const live = await download(fetch).catch(() => null);
   if (live) {
@@ -54,7 +61,7 @@ export async function loadPrices(options: PriceOptions = {}): Promise<PriceBook>
 
   const snapshot = Saved.parse(snapshotFile);
   const useCache = cached && age >= 0 && cached.savedAt > snapshot.savedAt;
-  return useCache ? book('cache', cached, true) : book('snapshot', snapshot, now() - Date.parse(snapshot.savedAt) >= MAX_AGE);
+  return useCache ? book('cache', cached, !recent) : book('snapshot', snapshot, now() - Date.parse(snapshot.savedAt) >= MAX_AGE);
 }
 
 function book(source: PriceBook['source'], saved: Saved, old: boolean): PriceBook {

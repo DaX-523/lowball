@@ -8,6 +8,8 @@ const CALL_TIMEOUT = 5 * 60_000;
 export const MAX_TRIES = 3;
 /** If a provider asks for a longer wait than this, pause the job instead of sitting still. */
 const MAX_WAIT = 60_000;
+/** Wrong key, no credit, no provider at our price: a retry is no use, but the job itself is fine. */
+const NOT_THE_JOB = new Set([401, 402, 404]);
 /** The provider gave up waiting. A model may have worked, and somebody may charge for it. */
 const TIMEOUTS = new Set([408, 504, 524]);
 
@@ -37,7 +39,7 @@ export type CallResult =
   | { kind: 'reply'; reply: Reply; usage: CallUsage; allowance: number; cutOff: boolean }
   | { kind: 'limit' }
   | { kind: 'cancelled' }
-  /** Worth trying again later. The work so far is fine. */
+  /** Worth trying again later, or after the user has added credit. The work so far is fine. */
   | { kind: 'busy'; why: string }
   | { kind: 'failed'; why: string };
 
@@ -94,7 +96,7 @@ export async function callModel(
       meter.settle(problem.refused && !signal?.aborted ? 'refused' : null);
     }
     if (signal?.aborted) return { kind: 'cancelled' };
-    if (!problem.again) return { kind: 'failed', why: problem.why };
+    if (!problem.again) return { kind: problem.later ? 'busy' : 'failed', why: problem.why };
     const wait = Math.max(problem.wait, retryDelayMs * 4 ** (attempt - 1));
     if (attempt >= MAX_TRIES || problem.wait > MAX_WAIT) return { kind: 'busy', why: problem.why };
     if (!pause?.aborted) {
@@ -113,6 +115,8 @@ export function anyOf(...signals: Array<AbortSignal | undefined>): AbortSignal |
 
 type Problem = {
   again: boolean;
+  /** Not now, but maybe later. So pause the job and keep the work, even after one try. */
+  later?: boolean;
   /** The provider returned an error and no output, so the call cost nothing. */
   refused: boolean;
   /** How long the server asks us to wait, in ms. */
@@ -150,10 +154,10 @@ export function readProblem(error: unknown, now = Date.now()): Problem {
     ownLimit ? `Your limit for free requests is reached. It starts again at ${new Date(reset).toISOString().slice(0, 16).replace('T', ' ')} UTC.`
     : status === 429 || status === 503 ? `The provider is too busy to answer. (${text})`
     : status === 401 ? 'OpenRouter did not accept the key in .env.'
-    : status === 402 ? `Your OpenRouter account is out of credit. (${text})`
+    : status === 402 ? `Your OpenRouter account is out of credit. Add some, then try again. (${text})`
     : status === 404 ? `No provider offers this model at the agreed price right now. (${text})`
     : text;
-  return { again, refused, wait: Math.max(0, wait), why };
+  return { again, later: NOT_THE_JOB.has(status ?? 0), refused, wait: Math.max(0, wait), why };
 }
 
 /** The connection failed, before the answer or in the middle of it. Nobody knows what the call cost. */

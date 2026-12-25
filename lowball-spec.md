@@ -82,7 +82,7 @@ lowball/
 | Bidder, middle | `openai/gpt-6.1-terra` | 1.00 | 5.00 |
 | Bidder, strong | `anthropic/claude-sonnet-5.6` | 2.00 | 10.00 |
 
-Load prices from `https://openrouter.ai/api/v1/models`, cache them for 24 hours, and keep a snapshot in the repo for offline use. Prices there are per token, as strings. A model with no price or without `tools` in `supported_parameters` cannot bid. Do not depend on `structured_outputs` or `tool_choice`: some good models do not have them. Three things to handle:
+Load prices from `https://openrouter.ai/api/v1/models`, cache them for 24 hours, and keep a snapshot in the repo for offline use. A new job always asks for the list, and uses the cache only when that fails: DeepSeek's cheapest price moved within a day, and then no provider took our old `max_price`. Prices there are per token, as strings. A model with no price or without `tools` in `supported_parameters` cannot bid. Do not depend on `structured_outputs` or `tool_choice`: some good models do not have them. Three things to handle:
 
 - **Cache writes can cost more than plain input.** Haiku, Terra and Sonnet all charge 1.25 times the input price.
 - **Some models get dearer with long input.** The list has this under `overrides`. Haiku's price goes up five times at 100,000 tokens.

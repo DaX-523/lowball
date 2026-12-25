@@ -27,4 +27,6 @@ Choices that the spec left open and that were made without asking. Newest part l
 | Limits have up to 4 decimals, the likely cost keeps "under $0.01" | A user cannot haggle over a number that is hidden | Hide small limits too, as the spec first said |
 | The answers to all three offers stay open | Prices are frozen, so an old answer is still true | Only the last answer counts |
 | In the browser, an offer at or above the limit is refused and stays free | It can only be a mistake. The command line still answers it, as section 6 says | Let it use up an offer |
+| A new job loads the price list, even when the saved copy is under 24 hours old | On 25 Dec DeepSeek's cheapest price changed within hours. Our old one became the `max_price`, so every provider refused the job. The list is free and takes under a second. The saved copy is for the start page and for when the list cannot be loaded | Use the copy for the full 24 hours, as the spec first said |
+| Wrong key, no credit and "no provider at this price" pause the job | The work so far is fine, and its limit is still true | Fail the job, as before, and lose paid work |
 | `LOWBALL_MODEL` and `LOWBALL_CAP` for the browser version | The command line had `--model` and `--cap` already, and a paid test needs both | Only the command line can do it |

@@ -132,7 +132,7 @@ describe('money and failures', () => {
     expect(meter.settle.mock.calls.map(([usage]) => (typeof usage === 'object' ? usage?.cost : usage) ?? null)).toEqual([null, null, 0.002]);
   });
 
-  it('pauses after 3 tries, and fails at once when a retry cannot help', async () => {
+  it('pauses after 3 tries, and at once when only the user can help', async () => {
     let answers = false;
     const busy = setup(() => (answers ? reply([finish()]) : apiError(true)));
     const first = await busy.run();
@@ -143,7 +143,7 @@ describe('money and failures', () => {
     answers = true;
     expect((await busy.run(first)).end.status).toBe('finished');
     const badKey = setup(() => apiError(false));
-    expect((await badKey.run()).end.status).toBe('failed');
+    expect((await badKey.run()).end).toMatchObject({ status: 'paused', reason: 'busy', why: expect.stringContaining('did not accept the key') });
     expect(badKey.model.doGenerateCalls.length).toBe(1);
   });
 
