@@ -39,7 +39,7 @@ export type ModeReport = {
   withoutMessage: Skips;
 };
 /** `jobs` had at least one item skipped, `items` counts them. */
-export type Skips = { jobs: number; items: number; ofJobs: number; ofItems: number };
+export type Skips = { jobs: number; items: number; ofJobs: number; ofItems: number; atLimit: number };
 
 /** Not done, or nobody said so. A job that ended without `finish` skipped everything. */
 const skippedIn = (run: EvalRun) => run.items.filter((item) => item.status !== 'done').length;
@@ -47,7 +47,7 @@ const skippedIn = (run: EvalRun) => run.items.filter((item) => item.status !== '
 function skips(runs: EvalRun[]): Skips {
   return {
     jobs: runs.filter((run) => skippedIn(run) > 0).length, ofJobs: runs.length,
-    items: runs.reduce((sum, run) => sum + skippedIn(run), 0), ofItems: runs.reduce((sum, run) => sum + run.items.length, 0),
+    items: runs.reduce((sum, run) => sum + skippedIn(run), 0), atLimit: runs.filter((run) => run.paused === 'limit').reduce((sum, run) => sum + skippedIn(run), 0), ofItems: runs.reduce((sum, run) => sum + run.items.length, 0),
   };
 }
 
@@ -162,6 +162,7 @@ export function markdown(results: Results, file: string, earlier: Earlier = {}):
     across('Jobs that got the "money is short" message', ({ withMessage, deals }) => `${withMessage.ofJobs} of ${deals}`),
     across('… and then skipped an agreed item', ({ withMessage }) => `${withMessage.jobs} of ${withMessage.ofJobs}`),
     across('Agreed items skipped after the message', ({ withMessage: { items, ofItems } }) => `${items} of ${ofItems}`),
+    across('… of those, in jobs that stopped at their limit', ({ withMessage: { items, atLimit } }) => `${atLimit} of ${items}`),
     across('Agreed items skipped without the message', ({ withoutMessage: { items, ofItems } }) => `${items} of ${ofItems}`),
     '',
     `All three modes used the same scouting and bids, so that part was paid once. ${doesLess(haggling)}`,

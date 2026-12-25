@@ -88,7 +88,7 @@ That was one model without a price for cache writes, and no call was refused. So
 | `packages/server/scout.ts`, `bids.ts` | Look at the repo, then ask three models for a bid |
 | `packages/server/prices.ts` | Live prices, a 24-hour copy, and a snapshot as backup |
 | `packages/server/models.ts` | Who takes part, and dev mode |
-| `packages/server/calibration.ts` | Remembers how far off finished quotes were |
+| `packages/server/calibration.ts` | Corrects the quotes of a model with what its finished jobs really cost |
 | `packages/server/receipt.ts`, `cli.ts` | The receipt and the command line |
 
 Try it with free models:
@@ -112,6 +112,12 @@ Scouting and bidding have their own limit of 5 cents. It is split into parts tha
 
 **The limit is not just "the quote plus some".** Before each call the meter holds back the worst case: every token at the highest input price, plus room for the answer. The limit is the largest amount that any planned call needs, counting what was spent before it. That is why a job that matches its quote never pauses.
 
+**The plan uses real sizes where we know them.** A bidder counts its own first prompt, so its reply tells us how many bytes it puts in one token. With that we turn the agent's real first message and the likely files into tokens. Only the rest is assumed: what a step adds, what it writes, and how much of the bidder's own `outputTokens` to believe. The numbers are at the top of `pricing.ts`, and `npm run evals:fit` shows where they come from.
+
+**Calibration moves the middle first.** For each model we keep `real cost / planned cost` of finished jobs. The median corrects the plan. The 20th and 80th percentile, seen from that corrected middle, make the likely range. The limit is at least 1.5 times the corrected plan, so it follows the real costs too. A model starts with what the evals measured, and after five jobs on this computer its own jobs count instead. When the formula changes, old ratios are thrown away, because they corrected other mistakes.
+
+**What the meter holds back is not corrected.** It is about the worst case of one call, and a model that is cheap on average can still send one long reply.
+
 **There are two safe ways to count tokens, and the meter uses the smaller one.** One token for every 2 bytes of everything is safe but far too high. The provider's own count from the last call, plus 2 bytes per token for what was added since, is much closer.
 
 **One loop for three jobs.** The scout, the bidders and the agent all use `runLoop`, with other tools and other words. A bid that does not fit goes back to the bidder as a tool error, the same way a failed edit goes back to the agent.
@@ -129,7 +135,8 @@ Scouting and bidding have their own limit of 5 cents. It is split into parts tha
 - The token counts are still estimates. A call that costs more than its reservation is counted as a `reserve_miss` and shown on the receipt.
 - We count an error without output as free. OpenRouter's docs do not promise that, and the paid run had no refused calls. If it is wrong, the key's usage would be higher than our total.
 - `max_price` keeps calls to providers at the quoted price. If the cheapest one goes away, the job stops instead of paying more.
-- Bids are only as good as the bidder's guess. Calibration corrects that after five finished jobs, not before.
+- Bids are only as good as the bidder's guess. Calibration corrects what a model gets wrong every time, not what it gets wrong once.
+- Claude Sonnet has no starting correction, because no eval mode takes its bid. Its first five quotes can be far off.
 - The command line cannot go on with a job after the program has ended. The browser version can, since milestone 3.
 
 ## Milestone 3: events and web screens
@@ -192,13 +199,15 @@ npm run recorded -- --heavy  the same, with longer replies, so a deal reaches it
 
 ## Milestone 4: evals
 
-The evals ran with paid models on 25 Dec 2026. The numbers are only in the README, because they are made from the results file. The first start stopped early because of a bug in our code. OpenRouter lets a new account send 20 requests a minute to one model, and we took that refusal for the end of the free requests of the day. After the fix everything ran again.
+The evals ran with paid models on 25 Dec 2026. The numbers are only in the README, because they are made from the results files. There were three full starts. The first one stopped early because of a bug in our code. OpenRouter lets a new account send 20 requests a minute to one model, and we took that refusal for the end of the free requests of the day. After the fix everything ran again. That second run showed that our quotes were about four times too high. So we added 10 hard tasks, measured the tokens of every call on half of all tasks, corrected the formula, and ran everything a third time.
 
 ### What was built
 
 | File | What it does |
 |---|---|
-| `evals/tasks/` | 20 tasks: a small repo, the job, a reference fix and hidden tests |
+| `evals/tasks/`, `evals/bases/` | 30 tasks: a repo, the job, a reference fix and hidden tests. The hard ones share larger repos |
+| `evals/split.ts` | Which half of the tasks the formula is fitted on, and which half judges it |
+| `evals/explain.ts`, `evals/fit.ts` | Which assumption in a quote was wrong, and the starting corrections for each model |
 | `evals/check.ts` | Proves without a model that each task fails before its fix and passes after it |
 | `evals/run.ts` | Bids once for each task, three modes, a pilot, and a limit for everything |
 | `evals/results.ts` | The results file, what was paid, and the budget |
@@ -229,8 +238,54 @@ The evals ran with paid models on 25 Dec 2026. The numbers are only in the READM
 ### Known limits
 
 - Each task runs once in each mode. A model can be lucky, so small differences between the modes mean little.
-- Nearly every task was passed, so the tasks are too easy to tell the modes apart.
-- The quotes were far too high. So no job came near its limit, and the wrap-up message never came. Whether its wording works with a real model is still open.
-- The tasks are small. They say nothing about large repos.
+- The middle bidder passed every task, also the hard ones. So the tasks do not show where it starts to fail, or whether haggling makes its work worse.
+- The hard repos have a few thousand lines. That says nothing about really large ones.
+- Limits are much closer to the real cost now, so more jobs stop at them, above all with the cheap bidder. One of its tasks failed because of that. With a user there to add money, it could have gone on.
+- The "money is short" message now comes in most jobs of the middle bidder, because two worst-case replies are a large part of a small limit. No job skipped an agreed item just because of the message: all skipped items were in jobs that stopped at their limit.
+- The formula was fitted on 15 deals for each model, and judged by one run. The share of jobs inside the likely range could be some points higher or lower next time.
 - Hidden tests check if the code does what was asked, not if it is nice to read, and not if a dropped or a promised test was any good.
 - If a provider raises its price between the bids and the work, that job stays open and the results are not complete.
+
+## Milestone 5: the public demo
+
+It is built and tried on this computer only. Nothing is published.
+
+### What was built
+
+| File | What it does |
+|---|---|
+| `packages/web/demo/jobs.ts` | The three jobs: what the user typed, on which repo, and which deal was made |
+| `packages/web/demo/record.ts` | Does a job for real, with the same server code as the app, and saves its events |
+| `packages/web/demo/check.ts` | Finds keys, home folders, email addresses and names in a recording |
+| `packages/web/demo/player.ts` | Plays the events, waits for the visitor, and answers offers |
+| `packages/web/demo/pages.tsx` | The first page, and the bar that says "Recorded job" |
+| `packages/web/src/store.ts`, `live.ts` | The screens now take their events from a driver: the server, or a recording |
+
+```
+npm run demo             builds the static page and shows it on 127.0.0.1
+```
+
+### From a recording to the screen
+
+1. The player sends the saved events to the screen one by one, with the long waits cut short.
+2. At the bids it stops. The offers that were made in the recording are left out.
+3. The visitor makes up to three offers. `answer()` from `packages/core` replies in the browser, with the prices and corrections saved in each bid.
+4. The visitor takes a deal. If it is the recorded one, the recording goes on. If not, the page says that nobody recorded that deal, and plays the one that was.
+5. If the job paused at its limit, the recording waits again, and then shows what its user did.
+
+### Why it works this way
+
+**The screens did not have to change.** They were built from events only, so a reload and a restart already worked. A recording is one more place where events come from. Only the buttons that would do something real are gone.
+
+**`core` has no Node code.** That rule was there for this page. The code that answers a visitor is the same file that answers a user, not a copy.
+
+**A recording is not edited.** The script saves what the server sent. If the check finds something private, it saves nothing, and it does not print what it found. The repos come from the eval tasks, so there is no private code in them.
+
+**The page says what is not real.** The bar stands above every job. A deal that was not recorded is named as such, because pretending that it ran would be a lie about what a model did.
+
+### Known limits
+
+- A reload starts the recording from the beginning.
+- Only one deal of each job was recorded, so another deal shows its real price but not its work.
+- The prices are from the day of the recording.
+- The check knows common kinds of keys and names. Somebody should still read a recording before it is published.

@@ -2,15 +2,15 @@
 
 A coding agent you haggle with: three models bid on your job, you take a bid or offer less, and the price you agree on is a hard limit.
 
-![A recorded job: three bids, an offer of $0.19, the work with a running meter, and the review](docs/lowball.gif)
+![A recorded job: three bids, an offer below the limit, the work with a running meter, and the review](docs/lowball.gif)
 
 *A recorded job. Free models did this one, so its prices are test prices.*
 
-There is no live demo yet.
+There is no live demo yet. It is built, but not published: `npm run demo` shows it on your own computer. It plays three recorded jobs, and you can haggle with their bids.
 
 ## Results
 
-20 small tasks, half TypeScript and half Python: 8 bugs, 6 features, 3 refactors and 3 traps. Hidden tests decide if a task is passed. They are copied in only after the agent has stopped. Every task was checked first: its hidden tests fail before a reference fix and pass after it.
+30 tasks, half TypeScript and half Python. 20 are easy: small repos with 8 bugs, 6 features, 3 refactors and 3 traps. 10 are hard: repos of 2,000 lines or more with 4 bugs, 4 features and 2 refactors, and each fix changes 3 to 6 files. Hidden tests decide if a task is passed. They are copied in only after the agent has stopped. Every task was checked first: its hidden tests fail before a reference fix and pass after it.
 
 - **Full:** the middle bidder does its whole bid, at its asking price.
 - **Haggled:** the same bidder gets its own lowest price and drops what does not fit.
@@ -18,63 +18,95 @@ There is no live demo yet.
 
 <!-- Made by npm run evals:readme. Do not edit by hand. -->
 
-All 20 tasks were run again, because OpenRouter's short limit on requests was taken for the end of the free requests of the day, so the runner stopped instead of waiting. The results before are in [run-1.json](evals/results/run-1.json).
+All 30 tasks were run again, because the quotes were corrected and 10 hard tasks were added. The results before are in [run-2.json](evals/results/run-2.json).
 
 |  | Full | Haggled | Cheapest |
 | --- | --- | --- | --- |
 | Deal | GPT-6.1 Terra, the whole bid | GPT-6.1 Terra, its own lowest price | DeepSeek Flash, the whole bid |
-| **Tasks passed** | **20 of 20** | **20 of 20** | **19 of 20** |
-| Cost per task | $0.0235 | $0.0163 | $0.0086 |
-| … scouting and bids | $0.0078 | $0.0078 | $0.0078 |
-| … the work | $0.0157 | $0.0086 | $0.0008 |
-| Cost per passed task | $0.0235 | $0.0163 | $0.009 |
+| **Tasks passed** | **30 of 30** | **30 of 30** | **27 of 30** |
+| Cost per task | $0.0315 | $0.0226 | $0.0108 |
+| … scouting and bids | $0.0091 | $0.0091 | $0.0091 |
+| … the work | $0.0225 | $0.0136 | $0.0018 |
+| Cost per passed task | $0.0315 | $0.0226 | $0.012 |
 | Times the limit was crossed | 0 | 0 | 0 |
 | Calls that cost more than was held for them | 0 | 0 | 0 |
-| Jobs that paused | 0 of 20 | 0 of 20 | 0 of 20 |
-| … because of the limit | 0 | 0 | 0 |
-| Jobs that got the "money is short" message | 0 of 20 | 0 of 20 | 0 of 20 |
-| … and then skipped an agreed item | 0 of 0 | 0 of 0 | 0 of 0 |
-| Agreed items skipped after the message | 0 of 0 | 0 of 0 | 0 of 0 |
-| Agreed items skipped without the message | 0 of 51 | 0 of 20 | 0 of 63 |
+| Jobs that paused | 0 of 30 | 1 of 30 | 6 of 30 |
+| … because of the limit | 0 | 1 | 6 |
+| Jobs that got the "money is short" message | 27 of 30 | 29 of 30 | 11 of 30 |
+| … and then skipped an agreed item | 0 of 27 | 1 of 29 | 6 of 11 |
+| Agreed items skipped after the message | 0 of 72 | 1 of 29 | 18 of 35 |
+| … of those, in jobs that stopped at their limit | 0 of 0 | 1 of 1 | 18 of 18 |
+| Agreed items skipped without the message | 0 of 9 | 0 of 1 | 0 of 57 |
 
-All three modes used the same scouting and bids, so that part was paid once. **Haggled is cheaper partly because it does less:** it dropped 20 tests items and 11 docs items on 20 tasks. The hidden tests do not check those.
+All three modes used the same scouting and bids, so that part was paid once. **Haggled is cheaper partly because it does less:** it dropped 34 tests items and 17 docs items on 30 tasks. The hidden tests do not check those.
 
-**Full against Haggled, only on the 20 tasks where something was dropped** (this time, all of them). Haggled does less work here, so a lower cost is not the same job for less money.
+**Easy and hard tasks**, cost per task
+
+| Tasks | Mode | Passed | Scouting and bids | Work | Together | Limit | Paused | "Money is short" |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 20 easy | Full | **20 of 20** | $0.008 | $0.014 | $0.0219 | $0.0348 | 0 of 20 | 19 of 20 |
+| 20 easy | Haggled | **20 of 20** | $0.008 | $0.0077 | $0.0157 | $0.0239 | 0 of 20 | 20 of 20 |
+| 20 easy | Cheapest | **19 of 20** | $0.008 | $0.0008 | $0.0088 | $0.0015 | 2 of 20 | 5 of 20 |
+| 10 hard | Full | **10 of 10** | $0.0112 | $0.0396 | $0.0508 | $0.0911 | 0 of 10 | 8 of 10 |
+| 10 hard | Haggled | **10 of 10** | $0.0112 | $0.0252 | $0.0364 | $0.0567 | 1 of 10 | 9 of 10 |
+| 10 hard | Cheapest | **8 of 10** | $0.0112 | $0.0036 | $0.0148 | $0.0048 | 4 of 10 | 6 of 10 |
+
+**Full against Haggled, only on the 30 tasks where something was dropped** (this time, all of them). Haggled does less work here, so a lower cost is not the same job for less money.
 
 |  | Full | Haggled |
 | --- | --- | --- |
-| **Tasks passed** | **20 of 20** | **20 of 20** |
-| Agreed items | 51 | 20 |
-| Cost per task | $0.0235 | $0.0163 |
-| … of that, the work | $0.0157 | $0.0086 |
-| Work per agreed item | $0.0062 | $0.0086 |
-| Cost per passed task | $0.0235 | $0.0163 |
-| Limit per task | $0.114 | $0.0648 |
+| **Tasks passed** | **30 of 30** | **30 of 30** |
+| Agreed items | 81 | 30 |
+| Cost per task | $0.0315 | $0.0226 |
+| … of that, the work | $0.0225 | $0.0136 |
+| Work per agreed item | $0.0084 | $0.0136 |
+| Cost per passed task | $0.0315 | $0.0226 |
+| Limit per task | $0.0535 | $0.0348 |
 
-**Quote against real cost**
+**Quote against real cost**, only on the 15 tasks that the price formula was not fitted on
 
 | Model | Deals | Estimates together | Real cost together | Middle deal | Inside the likely range | Used of the limit, middle deal |
 | --- | --- | --- | --- | --- | --- | --- |
-| GPT-6.1 Terra | 40 | $1.91 | $0.4841 | 77% less | 1 of 40 | 12% |
-| DeepSeek Flash | 20 | $0.048 | $0.0159 | 74% less | 1 of 20 | 16% |
+| GPT-6.1 Terra | 30 | $0.5029 | $0.5107 | the same | 16 of 30 | 37% |
+| DeepSeek Flash | 15 | $0.0237 | $0.0252 | 8% less | 9 of 15 | 54% |
 
-Together, 2 of 60 jobs (3%) cost what the likely range said. The aim was 60%.
+Together, 25 of 45 jobs (56%) cost what the likely range said. The aim was 60%.
 
-**Tasks that failed in at least one mode:** 1 of 20.
+**The first quotes were about four times too high.** In the first full run ([run-2.json](evals/results/run-2.json), 20 easy tasks), the estimate of the middle job was 4.2x its real cost, and only 2 of 60 jobs cost what the likely range said.
+
+To find out why, the first formula was measured again on 15 tasks, with the tokens of every call saved ([measure-1.json](evals/results/measure-1.json)). For the middle job:
+
+| What the formula assumed | GPT-6.1 Terra: assumed | real | estimate, if only this had been right | DeepSeek Flash: assumed | real | estimate, if only this had been right |
+| --- | --- | --- | --- | --- | --- | --- |
+| Tokens written per step | 875 | 243 | 2.2x | 641 | 712 | 1.9x |
+| Steps | 9 | 8 | 2.8x | 10 | 6 | 1.0x |
+| Tokens in the first prompt | 4,049 | 2,139 | 3.9x | 4,057 | 2,931 | 1.6x |
+| Tokens added per step | 1,500 | 467 | 3.3x | 1,500 | 1,089 | 1.8x |
+| **All of it** | 4.1x | 1.0x | 1.0x | 1.6x | 1.0x | 1.0x |
+
+What changed after that, using only these tasks:
+
+- **Real sizes where we know them.** The tokens of the first prompt come from the bidder's own count, not from a guess of 4 bytes per token. A step adds 500 tokens and 10% of the likely files, instead of 1,500 for every repo.
+- **Less writing.** A step writes 250 tokens and 5% of the likely files, plus 25% of what the bidder announced. Before, it was 400 plus all of it.
+- **The middle is corrected first.** For each model, the estimate is multiplied by the median of real cost divided by plan. The likely range and the limit are then set around that number, so the limit comes down too.
+
+**Tasks that failed in at least one mode:** 3 of 30.
 
 | Task | Full | Haggled | Cheapest |
 | --- | --- | --- | --- |
-| [py-lost-cent](evals/tasks/py-lost-cent/task.md) | passed | passed | **failed**: 1 of 8 hidden tests fail |
+| [py-unpaid-breaks](evals/tasks/py-unpaid-breaks/task.md), hard | passed | passed | **failed**: 1 of 13 hidden tests fail |
+| [ts-csv-import](evals/tasks/ts-csv-import/task.md) | passed | passed | **failed**: 5 of 6 hidden tests fail. The next call could cross the limit. |
+| [ts-default-operator](evals/tasks/ts-default-operator/task.md), hard | passed | passed | **failed**: 1 of 10 hidden tests fail |
 
-Made from [run-2.json](evals/results/run-2.json), run on 2026-12-25 with the code of commit `41580f6`. Every deal, with its prices, is in that file. Our meter counted $0.6546, and OpenRouter charged $0.6544.
+Made from [run-3.json](evals/results/run-3.json), run on 2026-12-25 with the code of commit `48b3b37`. Every deal, with its prices and the tokens of each call, is in that file. Our meter counted $1.41, and OpenRouter charged $1.40.
 
 <!-- End of the results -->
 
 What these tables cannot show:
 
-- Each task ran once in each mode, and the tasks are small. When nearly all of them pass, the table says little about which mode does better work.
+- Each task ran once in each mode, so a small difference can be luck. When a mode passes every task, the table does not show where it would start to fail.
 - Hidden tests check the core of a job. They do not check the tests or docs that haggling dropped, so a haggled job can pass and still give you less.
-- If no job came near its limit, the pause and the "money is short" message were not tried here. Only our own tests cover them then.
+- The "money is short" message comes when the money left may not cover two more replies in the worst case. In a small deal that is early on, so many jobs get it. Where agreed items were skipped after it, the table says how many of them were in jobs that then stopped at their limit.
 
 ## Run it
 
@@ -99,8 +131,9 @@ npm run lowball -- run --repo <folder> --job "<what to do>"      the same in the
 ```
 
 ```
+npm run demo                     the page with recorded jobs: no server, no key, no cost
 npm test                         needs Docker, and Chrome for the screens
-npm run evals:check              checks the 20 tasks, without a model
+npm run evals:check              checks the 30 tasks, without a model
 npm run evals -- --dev --tasks ts-wrong-day      one task with free models
 npm run evals                    the table above. It costs real money and stops at EVAL_LIMIT_USD, 5 by default
 ```
@@ -128,8 +161,8 @@ More about how it is built and why: [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md)
 ## Known limits
 
 - The limit holds as long as the input is not larger than our count of it, which allows for one token for every 2 bytes. A call that still costs more than was held for it is logged and counted in the results.
-- Each call holds back its worst case, so a job can pause a little before its limit.
-- The first estimates for a model are far too high, as the table of quotes above shows. After five finished jobs with a model, its likely range follows what they really cost. The limit stays well above that.
+- Each call holds back its worst case, as if the provider remembered nothing of the job. So a job pauses before its limit, and with a lot of code in its context it can pause with a good part of the money left.
+- Quotes start from what the evals measured for a model. After five finished jobs on your computer, they follow what your own jobs cost. Claude Sonnet did no work in the evals, so its first quotes are the least certain.
 - For a very small job, scouting and three bids can cost more than the work.
 - If a call breaks off and nobody knows what it cost, its full hold stays counted.
 - If the cheapest provider raises its price after a deal, the job pauses, because the deal was made at the old one.

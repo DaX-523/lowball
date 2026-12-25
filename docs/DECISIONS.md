@@ -91,3 +91,15 @@ A fresh reviewer solved all 10 tasks, passed all hidden tests at the first try, 
 | ts-partial-shipments | Nothing said what the HTTP route should do | The text says that it stays as it is |
 | py-unpaid-breaks | The text did not say what a break of "soon" in a CSV file is, or that a cent may be off. The reference fix failed on digits such as "²" | The text says both, and the fix is right |
 | py-pay-rules | The reference fix did not add the new file to the table in the README | It does now |
+
+## Milestone 5: the public demo, 25 Dec 2026
+
+| Decision | Why | The other way |
+|---|---|---|
+| The demo uses the screens of the app, fed by a recording | What a visitor sees is the real product, and there is one set of screens to look after | A separate page that only looks like it |
+| Offers made in a recording are left out | The visitor makes their own, and three is the most for one job | Play them, and let nobody haggle |
+| A deal that was not recorded leads to the one that was, and the page says so | The price of any deal is real, but its work never happened | Only allow the recorded deal, or act as if it ran |
+| Buttons that do something real are gone, not switched off | A visitor cannot stop, pay or apply anything | Show them and explain on a click |
+| The contacts and refund jobs are the first runs that got a deal. For a pause at the limit, the parcels job was recorded again with the full task text | With one sentence as the job, none of seven cheap jobs reached its limit. With the full text both did, and the first of them is used | Show no pause, or act one out |
+| The waits between events are cut to about a second, and the page says so | Nobody watches a model think for 20 seconds | Real time |
+| The jobs use repos from the evals, with shorter words for the job | There is no private code in them, and a visitor reads one sentence | A repo of our own, or the long task texts |
