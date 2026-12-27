@@ -1,6 +1,7 @@
 {
   "name": "lowball",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -14,7 +15,9 @@
     "recorded": "npm run --silent build && node packages/server/test/serve-recorded.ts",
     "screenshots": "npm run --silent build && node packages/web/screenshots.ts",
     "recording": "npm run --silent build && node packages/web/recording.ts",
-    "demo": "vite build --config packages/web/vite.demo.config.ts && vite preview --config packages/web/vite.demo.config.ts",
+    "demo:build": "NODE_ENV=production vite build --config packages/web/vite.demo.config.ts",
+    "demo:picture": "npm run --silent demo:build && node packages/web/link-picture.ts",
+    "demo": "npm run --silent demo:build && vite preview --config packages/web/vite.demo.config.ts",
     "lowball": "node --env-file-if-exists=.env packages/server/cli.ts",
     "sample": "node samples/make.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p packages/core/tsconfig.json && tsc --noEmit -p packages/web/tsconfig.json",

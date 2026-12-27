@@ -195,8 +195,6 @@ npm run recorded -- --heavy  the same, with longer replies, so a deal reaches it
 - The rupee rate is typed in by the user, 93 to begin with. It is not loaded from anywhere.
 - The browser tests need Chrome and Docker.
 
----
-
 ## Milestone 4: evals
 
 The evals ran with paid models on 25 Dec 2026. The numbers are only in the README, because they are made from the results files. There were three full starts. The first one stopped early because of a bug in our code. OpenRouter lets a new account send 20 requests a minute to one model, and we took that refusal for the end of the free requests of the day. After the fix everything ran again. That second run showed that our quotes were about four times too high. So we added 10 hard tasks, measured the tokens of every call on half of all tasks, corrected the formula, and ran everything a third time.

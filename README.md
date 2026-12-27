@@ -8,6 +8,8 @@ A coding agent you haggle with: three models bid on your job, you take a bid or 
 
 There is no live demo yet. It is built, but not published: `npm run demo` shows it on your own computer. It plays three recorded jobs, and you can haggle with their bids.
 
+Built with [Claude Code](https://claude.com/claude-code).
+
 ## Results
 
 30 tasks, half TypeScript and half Python. 20 are easy: small repos with 8 bugs, 6 features, 3 refactors and 3 traps. 10 are hard: repos of 2,000 lines or more with 4 bugs, 4 features and 2 refactors, and each fix changes 3 to 6 files. Hidden tests decide if a task is passed. They are copied in only after the agent has stopped. Every task was checked first: its hidden tests fail before a reference fix and pass after it.
@@ -167,3 +169,7 @@ More about how it is built and why: [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md)
 - If a call breaks off and nobody knows what it cost, its full hold stays counted.
 - If the cheapest provider raises its price after a deal, the job pauses, because the deal was made at the old one.
 - One user on one computer. No accounts, and no Windows without WSL.
+
+## Licence
+
+[MIT](LICENSE). The fonts, Archivo and DSEG, have their own licence, the SIL Open Font License.

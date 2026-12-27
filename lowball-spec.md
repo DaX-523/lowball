@@ -441,4 +441,4 @@ Milestones 1 to 5 are the product: 3.5 days. 6 and 7 are extras: 1 more day. Ski
 
 ## 14. README
 
-In this order: one line on what it is, a short screen recording, the live demo link, the results table, how to run it, how haggling and the meter work, safety, and known limits. Say plainly that quotes are estimates and that the limit is what is guaranteed.
+In this order: the live demo link, one line on what it is, a short screen recording, a line that says it was built with Claude Code, the results table, how to run it, how haggling and the meter work, safety, and known limits. Say plainly that quotes are estimates and that the limit is what is guaranteed.

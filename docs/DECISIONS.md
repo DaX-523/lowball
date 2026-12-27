@@ -103,3 +103,11 @@ A fresh reviewer solved all 10 tasks, passed all hidden tests at the first try, 
 | The contacts and refund jobs are the first runs that got a deal. For a pause at the limit, the parcels job was recorded again with the full task text | With one sentence as the job, none of seven cheap jobs reached its limit. With the full text both did, and the first of them is used | Show no pause, or act one out |
 | The waits between events are cut to about a second, and the page says so | Nobody watches a model think for 20 seconds | Real time |
 | The jobs use repos from the evals, with shorter words for the job | There is no private code in them, and a visitor reads one sentence | A repo of our own, or the long task texts |
+
+## Publishing the demo, 27 Dec 2026
+
+| Decision | Why | The other way |
+|---|---|---|
+| The demo is always built with `NODE_ENV=production` | A development build of React has the folder names of this computer in it. A test found that | Trust the shell that builds it |
+| The test for private text looks at the files that get published, not only at the recordings | The build could add something | Check the recordings only |
+| The picture of a shared link is made from the built page and a recorded job | Its fonts, colours and numbers stay true | Draw it by hand |

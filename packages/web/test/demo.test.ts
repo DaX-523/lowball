@@ -1,7 +1,8 @@
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { chromium } from 'playwright-core';
-import { build, preview } from 'vite';
+import { preview } from 'vite';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { JobEvent, type EventOf, type NumberedEvent } from '@lowball/core/events.ts';
 import { answer } from '@lowball/core/haggle.ts';
@@ -136,9 +137,35 @@ describe('haggling with a recording', () => {
 });
 
 describe('the built page', () => {
+  const configFile = path.resolve(import.meta.dirname, '../vite.demo.config.ts');
+  const built = path.resolve(import.meta.dirname, '../dist-demo');
+  /** The command that makes the published files, without the test runner's NODE_ENV: that gives a development build, with paths of this computer in it. */
+  beforeAll(() => {
+    const { NODE_ENV: _, ...env } = process.env;
+    execFileSync('npm', ['run', '--silent', 'demo:build'], { cwd: path.resolve(import.meta.dirname, '../../..'), env, stdio: 'pipe' });
+  }, 60_000);
+
+  it('has nothing private in any file that is published', () => {
+    const files = fs.readdirSync(built, { recursive: true, encoding: 'utf8' }).filter((name) => fs.statSync(path.join(built, name)).isFile());
+    expect(files).toContain('index.html');
+    for (const name of files) expect(privateThings(fs.readFileSync(path.join(built, name), 'latin1').replace(/[^\x20-\x7e\n]+/g, '\n')), name).toEqual([]);
+  });
+
+  it('gives a shared link a title and a picture', () => {
+    const page = fs.readFileSync(path.join(built, 'index.html'), 'utf8');
+    const tag = (name: string) => new RegExp(`<meta (?:property|name)="${name}" content="([^"]+)"`).exec(page)?.[1];
+    expect(tag('og:title')).toBe('Lowball: haggle with a coding agent');
+    expect(tag('twitter:card')).toBe('summary_large_image');
+    const site = tag('og:url')!;
+    expect(site).toMatch(/^https:/);
+    expect(tag('og:image')!.startsWith(site)).toBe(true);
+    // The size is in the first bytes of a PNG.
+    const picture = fs.readFileSync(path.join(built, tag('og:image')!.slice(site.length)));
+    expect([picture.readUInt32BE(16), picture.readUInt32BE(20)]).toEqual([Number(tag('og:image:width')), Number(tag('og:image:height'))]);
+    expect(picture.length).toBeLessThan(300_000);
+  });
+
   it('plays a whole job from static files alone, at phone width', { timeout: 60_000 }, async () => {
-    const configFile = path.resolve(import.meta.dirname, '../vite.demo.config.ts');
-    await build({ configFile, logLevel: 'silent' });
     const server = await preview({ configFile, logLevel: 'silent', preview: { port: 0 } });
     const browser = await chromium.launch({ channel: 'chrome' });
     try {
