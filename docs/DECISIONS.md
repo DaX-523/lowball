@@ -126,3 +126,10 @@ A fresh reviewer solved all 10 tasks, passed all hidden tests at the first try, 
 | The site may be shown in a frame on `dakshdhama.in` only | The portfolio may want to show it | No frames at all |
 | The portfolio video has captions and no sound | It can play by itself on a page, and nobody has to listen | A voice |
 
+## A cleaner history, 28 Dec 2026
+
+| Decision | Why | The other way |
+|---|---|---|
+| Personal notes were taken out of old versions of two documents, so every commit has a new number | They have nothing to do with the project. No code, test or result in any commit changed | Leave them there |
+| The commit numbers in the four results files were changed by a script to the new ones | A number that leads nowhere helps nobody. The fingerprint of the code in each file is the same as before | Keep the old numbers |
+

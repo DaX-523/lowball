@@ -102,7 +102,7 @@ What changed after that, using only these tasks:
 | [ts-csv-import](evals/tasks/ts-csv-import/task.md) | passed | passed | **failed**: 5 of 6 hidden tests fail. The next call could cross the limit. |
 | [ts-default-operator](evals/tasks/ts-default-operator/task.md), hard | passed | passed | **failed**: 1 of 10 hidden tests fail |
 
-Made from [run-3.json](evals/results/run-3.json), run on 2026-12-25 with the code of commit `48b3b37`. Every deal, with its prices and the tokens of each call, is in that file. Our meter counted $1.41, and OpenRouter charged $1.40.
+Made from [run-3.json](evals/results/run-3.json), run on 2026-12-25 with the code of commit `5d5b339`. Every deal, with its prices and the tokens of each call, is in that file. Our meter counted $1.41, and OpenRouter charged $1.40.
 
 <!-- End of the results -->
 
