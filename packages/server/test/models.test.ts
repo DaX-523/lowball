@@ -58,7 +58,7 @@ it('sends low reasoning effort and the allowance, and reads back the real cost',
 
 it('keeps every call to the prices of the deal', async () => {
   const paid = await record('openai/gpt-6.1-terra');
-  for (const body of paid.bodies) expect(body.provider).toEqual({ max_price: { prompt: 1, completion: 5 } });
+  for (const body of paid.bodies) expect(body.provider).toEqual({ max_price: { prompt: 1, completion: 5, request: 0 } });
 });
 
 it('lines up free models at the prices of the paid ones, and only while they are free', () => {

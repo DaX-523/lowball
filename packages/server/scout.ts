@@ -109,6 +109,8 @@ export async function scout(options: {
   resume?: { messages: ModelMessage[]; steps: number } | undefined;
   signal?: AbortSignal | undefined;
   onEvent?: (event: LoopEvent) => void;
+  /** What scouting has cost so far, with the hold of a call that is under way. Save it: the server can stop at any time. */
+  onSpend?: (spent: Micros) => void;
 }): Promise<ScoutResult> {
   const { job, ws, sandbox, worker, signal, onEvent, retryDelayMs } = options;
   const files = await listWorkFiles(ws, '.');
@@ -121,14 +123,17 @@ export async function scout(options: {
     if (ok) task += `\n\n# ${file}\n${output.slice(0, MANIFEST_CHARS)}`;
   }
 
+  const open = openModel(worker, options.connection);
   const meter = new DealMeter({
     limit: options.limit,
     prices: worker.prices,
     fixedBytes: await fixedBytes(INSTRUCTIONS, tools),
     testPrices: worker.free,
+    wallet: open.wallet,
   });
+  meter.onChange = () => options.onSpend?.(meter.spent + meter.reserved);
   const result = await runLoop<Brief>({
-    ...openModel(worker, options.connection),
+    ...open,
     instructions: INSTRUCTIONS,
     task,
     tools,

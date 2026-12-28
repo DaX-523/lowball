@@ -6,6 +6,8 @@ export type Setup = {
   notes: string[];
   repos: string[];
   free: { used: number; limit: number; remaining: number } | null;
+  /** For paid jobs, in any 24 hours. Amounts are micro-dollars. */
+  limits: { jobs: number; jobsLeft: number; nextJobAt: number | null; money: number; moneyLeft: number } | null;
 };
 export type JobLine = { id: string; repo: string; job: string; state: JobState; createdAt: number };
 export type RepoLine = { name: string; branch: string | null; dirty: boolean };

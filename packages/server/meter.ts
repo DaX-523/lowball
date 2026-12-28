@@ -11,6 +11,13 @@ import {
   type ModelPrices,
 } from '@lowball/core/pricing.ts';
 
+/** What the meter needs from the wallet that all jobs share. */
+export type SharedWallet = {
+  hold(amount: Micros): number | null;
+  settle(hold: number, amount: Micros): void;
+  whyStopped(): string;
+};
+
 export type CallUsage = {
   inputTokens: number;
   /** Read from the cache, at a lower price. */
@@ -41,6 +48,8 @@ export type Meter = {
   size?(messages: ModelMessage[]): number;
   /** How much money is missing for the smallest next call. The user sees this at the limit. */
   shortBy?(messages: ModelMessage[]): Micros;
+  /** Set when the last call was refused because of the limit for all jobs, not because of this deal. */
+  stoppedBy?: string | null;
 };
 
 /** What one call really used. Saved for every call, because totals cannot show which part of a quote was wrong. */
@@ -95,11 +104,15 @@ export class DealMeter implements Meter {
   readonly misses: ReserveMiss[] = [];
   /** Called after every change, so the amounts can be saved and shown before a call goes out. */
   onChange: () => void = () => {};
+  stoppedBy: string | null = null;
 
   readonly #prices: ModelPrices;
   readonly #fixedBytes: number;
   readonly #replyTokens: number;
   readonly #testPrices: boolean;
+  readonly #wallet: SharedWallet | undefined;
+  /** The entry of the current call in the shared wallet. */
+  #hold: number | null = null;
   /** What the provider counted in the last call, and how many messages that covered. */
   #known: Counted | null = null;
   #asked: { messages: number; inputTokens: number } | null = null;
@@ -109,12 +122,14 @@ export class DealMeter implements Meter {
   /**
    * `replyTokens` is how long a planned reply is. The meter does not cut replies shorter than that if it can help it.
    * `testPrices` is dev mode: the model is free, so the cost comes from the tokens and `prices`.
+   * `wallet` is the limit for all jobs together. A call needs a yes from both.
    */
-  constructor(deal: { limit: Micros; prices: ModelPrices; fixedBytes: number; replyTokens?: number; testPrices?: boolean }, saved?: SavedMeter) {
+  constructor(deal: { limit: Micros; prices: ModelPrices; fixedBytes: number; replyTokens?: number; testPrices?: boolean; wallet?: SharedWallet | undefined }, saved?: SavedMeter) {
     this.limit = deal.limit;
     this.#prices = deal.prices;
     this.#fixedBytes = deal.fixedBytes;
     this.#testPrices = deal.testPrices ?? false;
+    this.#wallet = deal.wallet;
     this.#replyTokens = Math.max(deal.replyTokens ?? 0, MIN_OUTPUT_TOKENS);
     if (saved) {
       this.limit = saved.limit;
@@ -138,6 +153,7 @@ export class DealMeter implements Meter {
   }
 
   reserve(messages: ModelMessage[], maxOutputTokens: number, keepNext: boolean): number | null {
+    this.stoppedBy = null;
     const input = this.#worstInput(messages);
     const rates = ratesAt(this.#prices, input);
     const room = this.#left() - input * rates.dearestInput;
@@ -145,14 +161,25 @@ export class DealMeter implements Meter {
     if (allowance < MIN_OUTPUT_TOKENS) return null;
     if (keepNext) allowance = this.#allowanceBeforeNext(input, allowance);
     if (allowance < MIN_OUTPUT_TOKENS) return null;
-    this.reserved = picosToMicros(input * rates.dearestInput + allowance * rates.output);
+    const worst = picosToMicros(input * rates.dearestInput + allowance * rates.output);
+    if (this.#wallet) {
+      this.#hold = this.#wallet.hold(worst);
+      if (this.#hold === null) {
+        this.stoppedBy = this.#wallet.whyStopped();
+        return null;
+      }
+    }
+    this.reserved = worst;
     this.#asked = { messages: messages.length, inputTokens: input };
     this.onChange();
     return allowance;
   }
 
   settle(usage: CallUsage | 'refused' | null): void {
+    const before = this.spent;
     this.#settle(usage);
+    if (this.#hold !== null) this.#wallet?.settle(this.#hold, this.spent - before);
+    this.#hold = null;
     this.onChange();
   }
 
@@ -266,7 +293,10 @@ export class DealMeter implements Meter {
 
   /** null if neither the cost nor the tokens are known. */
   #costOf(usage: CallUsage): Micros | null {
-    if (!this.#testPrices && usage.cost !== undefined && Number.isFinite(usage.cost) && usage.cost >= 0) return dollarsToMicros(usage.cost);
+    // A paid model that says it cost nothing did cost something, for example at a provider that the
+    // user pays directly. If we believed the zero, the meter would stand still and never stop the job.
+    const costsNothing = this.#prices.input === 0 && this.#prices.output === 0;
+    if (!this.#testPrices && usage.cost !== undefined && Number.isFinite(usage.cost) && (usage.cost > 0 || (usage.cost === 0 && costsNothing))) return dollarsToMicros(usage.cost);
     if (!(usage.inputTokens > 0)) return null;
     const rates = ratesAt(this.#prices, usage.inputTokens);
     // A free provider may not say what it cached, so use what the quote assumes: all of the last call.

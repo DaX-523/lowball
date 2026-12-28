@@ -10,6 +10,7 @@ import { addEvents, EMPTY_VIEW, type JobView } from '@lowball/core/view.ts';
 import type { LocalServer } from '../http.ts';
 import { openLowball, type LowballOptions } from '../main.ts';
 import { connectDocker } from '../sandbox.ts';
+import { Wallet } from '../wallet.ts';
 import { gitIn, makeRepo, sampleFiles, snapshot, tempDir } from './helpers.ts';
 import { modelList, recording } from './replay.ts';
 import { recordedOpenRouter } from './serve-recorded.ts';
@@ -246,6 +247,87 @@ describe('pauses over HTTP', () => {
     const refused = await post(server, `jobs/${id}/take`, { model: view.bids[0]!.model });
     expect([refused.status, refused.body.error]).toEqual([409, expect.stringMatching(/^With this, the job could cost \$0\.00\d+, and your cap is \$0\.001 for each job\.$/)]);
     expect(screen.view().state).toBe('haggling');
+  });
+
+  /** Paid models: only OpenRouter is fake. `hold` can keep a reply back. */
+  const paidFetch = (hold: (turn: number) => Promise<void> = async () => {}) => {
+    const replies = recording('paid-deepseek');
+    const calls = { turn: 0 };
+    const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).endsWith('/models')) return Response.json({ data: modelList() });
+      const turn = calls.turn++;
+      await Promise.race([hold(turn), new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))))]);
+      return Response.json(replies[Math.min(turn, replies.length - 1)]!.body);
+    }) as typeof globalThis.fetch;
+    return { calls, options: { dev: false, connection: { apiKey: 'x', fetch }, onlyModel: 'deepseek/deepseek-v4.1-flash-1214' } satisfies Partial<LowballOptions> };
+  };
+
+  it('a third paid job in 24 hours is refused, also after a restart and with many clicks at once', async () => {
+    const { calls, options } = paidFetch(() => new Promise(() => {}));
+    const home = tempDir();
+    const server = await open({}, home, options);
+    const repo = makeRepo(sampleFiles());
+    // A folder that cannot be used does not count.
+    await post(server, 'jobs', { repo: tempDir(), job: 'x' });
+    const all = await Promise.all(Array.from({ length: 6 }, () => post(server, 'jobs', { repo, job: 'x' })));
+    expect(all.filter(({ status }) => status === 200)).toHaveLength(2);
+    const refused = all.filter(({ status }) => status === 409);
+    expect(refused).toHaveLength(4);
+    expect(refused[0]!.body.error).toMatch(/^You can start 2 paid jobs in 24 hours, and that is used up\. The next one can start on \d+ \w+ at \d\d:\d\d\./);
+    const setup = async (target: Target) => (await (await fetch(`${target.url}api/setup`)).json()) as any;
+    expect((await setup(server)).limits).toMatchObject({ jobs: 2, jobsLeft: 0, money: 500_000 });
+    await server.close();
+
+    const later = await open({}, home, options);
+    expect((await post(later, 'jobs', { repo, job: 'x' })).status).toBe(409);
+    expect((await setup(later)).limits.jobsLeft).toBe(0);
+    expect(calls.turn).toBeLessThanOrEqual(2);
+  });
+
+  it('money spent on bids is remembered when the server stops in the middle of them', async () => {
+    let arrived = () => {};
+    const bidding = new Promise<void>((resolve) => { arrived = resolve; });
+    // Two replies for the scout. The third call is the bid, and its answer never comes.
+    const { options } = paidFetch(async (turn) => { if (turn >= 2) { arrived(); await new Promise(() => {}); } });
+    const home = tempDir();
+    const server = await open({}, home, options);
+    const { id, screen } = await begin(server);
+    const scouted = (await screen.state('bidding')).quoteCost;
+    expect(scouted).toBeGreaterThan(0);
+    await bidding;
+    await server.close();
+
+    const later = await open({}, home, options);
+    const after = follow(later, id);
+    await after.state('paused');
+    await post(later, `jobs/${id}/choose`, { do: 'undo' });
+    // The bid that nobody saw is counted at the most it can have cost.
+    expect((await after.state('cancelled')).quoteCost).toBeGreaterThan(scouted + 300);
+    const { limits } = (await (await fetch(`${later.url}api/setup`)).json()) as any;
+    expect(limits.money - limits.moneyLeft).toBeGreaterThanOrEqual(after.view().quoteCost - 5);
+  });
+
+  it('no deal and no added money can go past the limit for 24 hours', async () => {
+    const { options } = paidFetch();
+    const home = tempDir();
+    const limits = { jobs: 1, money: 9_000 };
+    const server = await open({}, home, { ...options, limits });
+    const { id, screen } = await begin(server);
+    const view = await screen.state('haggling');
+    const bid = view.bids[0]!;
+    // Another job, in the command line, takes most of what is left.
+    const other = new Wallet(home, limits);
+    const hold = other.hold(limits.money - view.quoteCost - bid.limit + 1)!;
+    const refused = await post(server, `jobs/${id}/take`, { model: bid.model });
+    expect([refused.status, refused.body.error]).toEqual([409, expect.stringContaining('is left of your limit of $0.009 for 24 hours')]);
+    expect(screen.view().state).toBe('haggling');
+    other.settle(hold, 0);
+    other.close();
+    expect((await post(server, `jobs/${id}/take`, { model: bid.model })).status).toBe(200);
+    await screen.state('review');
+    neverOver(screen.all);
+    const setup = (await (await fetch(`${server.url}api/setup`)).json()) as any;
+    expect(limits.money - setup.limits.moneyLeft).toBe(view.quoteCost + screen.view().receipt!.workCost);
   });
 
   it('a job that reaches its limit pauses, and goes on with more money', async () => {

@@ -131,6 +131,8 @@ OPENROUTER_API_KEY=...
 npm start                        opens on 127.0.0.1 and prints a link with a secret token
 LOWBALL_DEV=1 npm start          free models at test prices, nothing is charged
 LOWBALL_CAP=0.05 npm start       the most that one job may cost, scouting and bids included
+LOWBALL_JOBS_A_DAY=5 npm start   paid jobs in 24 hours, 2 by default
+LOWBALL_DAY_LIMIT=1 npm start    dollars in 24 hours, for all paid jobs together, 0.50 by default
 npm run lowball -- run --repo <folder> --job "<what to do>"      the same in the command line
 ```
 
@@ -161,6 +163,8 @@ More about how it is built and why: [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md)
 - **Code from your repo goes to the model providers.** `.env` files, key files and everything that git ignores are never sent.
 - Text in a repo can hold orders for the agent. It is told to ignore them, and the sandbox and the path checks hold even if it does not. Read the changes before you apply them. Files that can run code later are marked.
 - The server listens only on `127.0.0.1` and wants a secret token, so other web pages cannot use it.
+- **All paid jobs share one daily limit:** 2 jobs and $0.50 in any 24 hours. The app and the command line count together, and a restart does not reset it. Money is set aside before each call, so a crash cannot hide what was spent. The evals have their own limit.
+- The public demo has no server and no key and calls no model. A visitor cannot spend anything.
 
 ## Known limits
 
@@ -170,6 +174,8 @@ More about how it is built and why: [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md)
 - For a very small job, scouting and three bids can cost more than the work.
 - If a call breaks off and nobody knows what it cost, its full hold stays counted.
 - If the cheapest provider raises its price after a deal, the job pauses, because the deal was made at the old one.
+- The daily limit was added after the evals. It changes no prompt, tool or price, so they were not run again.
+- The daily limit lives on your computer. Only a limit on the key itself, set at OpenRouter, also holds when somebody else gets the key.
 - One user on one computer. No accounts, and no Windows without WSL.
 
 ## Licence

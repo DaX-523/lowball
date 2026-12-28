@@ -6,18 +6,22 @@ import { startServer, type LocalServer } from './http.ts';
 import type { Connection } from './models.ts';
 import { recordTo } from './openrouter.ts';
 import { Runner } from './runner.ts';
+import { DEFAULT_LIMITS, limitsFrom, Wallet, type Limits } from './wallet.ts';
 import { defaultHome } from './workspace.ts';
 
 export const WEB_ROOT = path.resolve(import.meta.dirname, '../web/dist');
 const PORT = 4141;
 
-export type LowballOptions = { connection: Connection; dev: boolean; home: string; port: number; webRoot?: string; retryDelayMs?: number; onlyModel?: string | undefined; cap?: Micros | undefined };
+export type LowballOptions = { connection: Omit<Connection, 'wallet'>; /** For 24 hours, with paid models. Without it, the strict ones hold. */ limits?: Limits; dev: boolean; home: string; port: number; webRoot?: string; retryDelayMs?: number; onlyModel?: string | undefined; cap?: Micros | undefined };
 
 /** The database first, because its lock keeps a second server away from jobs that are still running. */
-export async function openLowball({ port, webRoot = WEB_ROOT, ...options }: LowballOptions): Promise<LocalServer> {
+export async function openLowball({ port, webRoot = WEB_ROOT, limits = DEFAULT_LIMITS, connection, ...options }: LowballOptions): Promise<LocalServer> {
   const store = new Store(options.home);
+  let wallet: Wallet | undefined;
   try {
-    const runner = new Runner({ ...options, store });
+    // Free models spend nothing, so there is nothing to guard.
+    if (!options.dev) wallet = new Wallet(options.home, limits);
+    const runner = new Runner({ ...options, connection: { ...connection, wallet }, store });
     await runner.restore();
     const server = await startServer({ runner, store, webRoot, port });
     return {
@@ -25,10 +29,12 @@ export async function openLowball({ port, webRoot = WEB_ROOT, ...options }: Lowb
       close: async () => {
         await server.close();
         await runner.close();
+        wallet?.close();
         store.close();
       },
     };
   } catch (error) {
+    wallet?.close();
     store.close();
     throw error;
   }
@@ -45,7 +51,7 @@ if (import.meta.main) {
     if (cap === null || cap === 0) throw new Error(`"${LOWBALL_CAP}" is not an amount. Try LOWBALL_CAP=0.05`);
     const server = await openLowball({
       connection: { apiKey, ...(LOWBALL_RECORD && { fetch: recordTo(LOWBALL_RECORD) }) },
-      dev, home: defaultHome(), port: Number(LOWBALL_PORT) || PORT, onlyModel: LOWBALL_MODEL || undefined, cap,
+      limits: limitsFrom(process.env), dev, home: defaultHome(), port: Number(LOWBALL_PORT) || PORT, onlyModel: LOWBALL_MODEL || undefined, cap,
       ...(dev && { retryDelayMs: 5_000 }),
     });
     console.log(`Lowball is running${dev ? ' with free models and test prices' : ''}. Open this link:\n\n  ${server.url}\n\nThe link holds a secret, so do not share it. Press Ctrl+C to stop.`);

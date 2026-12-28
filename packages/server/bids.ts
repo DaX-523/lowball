@@ -104,6 +104,8 @@ export async function collectBids(options: {
   retryDelayMs?: number | undefined;
   signal?: AbortSignal | undefined;
   onEvent?: (bidder: Bidder, event: LoopEvent) => void;
+  /** What all bids have cost so far, with the holds of calls that are under way. */
+  onSpend?: (spent: Micros) => void;
 }): Promise<BidResult> {
   const { bidders, job, brief, signal, retryDelayMs } = options;
   const fixed = await fixedBytes(INSTRUCTIONS, tools);
@@ -111,11 +113,15 @@ export async function collectBids(options: {
   const total = plannedBidCost(bidders);
   const shareOf = (bidder: Bidder) => Math.floor((options.limit * plannedBidCost([bidder])) / total);
 
+  const meters: DealMeter[] = [];
   const answers = await Promise.all(bidders.map(async (bidder) => {
     let bytesPerToken: number | undefined;
-    const meter = new DealMeter({ limit: shareOf(bidder), prices: bidder.prices, fixedBytes: fixed, testPrices: bidder.free });
+    const open = openModel(bidder, options.connection);
+    const meter = new DealMeter({ limit: shareOf(bidder), prices: bidder.prices, fixedBytes: fixed, testPrices: bidder.free, wallet: open.wallet });
+    meters.push(meter);
+    meter.onChange = () => options.onSpend?.(meters.reduce((sum, { spent, reserved }) => sum + spent + reserved, 0));
     const { end } = await runLoop<Bid>({
-      ...openModel(bidder, options.connection),
+      ...open,
       instructions: INSTRUCTIONS,
       task: `# The job\n${job}\n\n${describeBrief(brief)}`,
       tools,

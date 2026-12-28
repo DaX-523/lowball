@@ -113,3 +113,16 @@ A fresh reviewer solved all 10 tasks, passed all hidden tests at the first try, 
 | The picture of a shared link is made from the built page and a recorded job | Its fonts, colours and numbers stay true | Draw it by hand |
 | Vercel hosts it | `dakshdhama.in` is already there, the free plan covers a personal site, and the page is only files | GitHub Pages, which needs a public repo on a free plan |
 | The built files are uploaded by hand, and the project is not connected to GitHub | Vercel gets no access to the private repo, and nothing goes public by accident with a push | Publish on every push |
+
+## Safety limits, 28 Dec 2026
+
+| Decision | Why | The other way |
+|---|---|---|
+| 2 paid jobs and $0.50 in any 24 hours, changed only by a setting | One or two runs is what the owner asked for. A button on the page could be clicked by mistake | A higher limit, or a switch on the page |
+| A rolling 24 hours | A calendar day allows a double share around midnight | Reset at 00:00 |
+| The evals do not use the daily limit | They have `EVAL_LIMIT_USD`, and one run is 90 jobs | Count them too, and raise the limit for each run |
+| The evals were not run again | The limits change no prompt, tool or price. A new run costs about $2 | Run them again for a new fingerprint |
+| The site is limited by a rule at the host, not in the page | The page is only files. A counter in the browser is gone with a new window | A server only for counting, which costs money itself |
+| The site may be shown in a frame on `dakshdhama.in` only | The portfolio may want to show it | No frames at all |
+| The portfolio video has captions and no sound | It can play by itself on a page, and nobody has to listen | A voice |
+

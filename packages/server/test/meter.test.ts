@@ -10,6 +10,20 @@ const terra = pricesOf('openai/gpt-6.1-terra'); // Per token: 1.25 new, 0.05 rep
 const user = (bytes: number): ModelMessage => ({ role: 'user', content: 'x'.repeat(bytes - 28) }); // 28 bytes of JSON around it.
 const usage = (inputTokens: number, outputTokens: number, cost?: number) => ({ inputTokens, outputTokens, cachedTokens: 0, cost });
 
+describe('a cost of zero', () => {
+  it('is not believed for a paid model, or the meter would never stop the job', () => {
+    const meter = new DealMeter({ limit: 1_000_000, prices: terra, fixedBytes: 1_000 });
+    meter.reserve([user(3_000)], 8_000, false);
+    meter.settle(usage(1_000, 200, 0));
+    expect(meter.spent).toBe(1_000 * 1.25 + 200 * 5);
+    // Without tokens there is nothing to work it out from, so the full hold counts.
+    meter.reserve([user(3_000)], 8_000, false);
+    const { reserved, spent } = meter;
+    meter.settle(usage(0, 0, 0));
+    expect(meter.spent).toBe(spent + reserved);
+  });
+});
+
 describe('reserve', () => {
   it('says exactly how much is missing for one more call', () => {
     const meter = new DealMeter({ limit: 4_000, prices: terra, fixedBytes: 1_000 });

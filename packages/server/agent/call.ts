@@ -61,7 +61,7 @@ export async function callModel(
   for (let attempt = 1; ; attempt++) {
     const { keepNext } = prepare();
     const allowance = meter.reserve(messages, maxOutputTokens, keepNext);
-    if (allowance === null) return { kind: 'limit' };
+    if (allowance === null) return meter.stoppedBy ? { kind: 'busy', why: meter.stoppedBy, stuck: true } : { kind: 'limit' };
     const timeout = AbortSignal.timeout(CALL_TIMEOUT);
     let problem: Problem;
     try {

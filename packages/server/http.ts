@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { NotNow, type Runner } from './runner.ts';
 import { SandboxError } from './sandbox.ts';
 import type { Store } from './db.ts';
+import { LimitReached } from './wallet.ts';
 import { describeRepo, WorkspaceError } from './workspace.ts';
 
 const HOST = '127.0.0.1';
@@ -59,7 +60,7 @@ export function makeApp({ runner, store, webRoot, token }: ServerOptions & { tok
     }
   });
   app.onError((error, c) => {
-    if (error instanceof NotNow || error instanceof WorkspaceError || error instanceof SandboxError) return c.json({ error: error.message }, 409);
+    if (error instanceof NotNow || error instanceof LimitReached || error instanceof WorkspaceError || error instanceof SandboxError) return c.json({ error: error.message }, 409);
     console.error(error);
     return c.json({ error: error.message }, 500);
   });

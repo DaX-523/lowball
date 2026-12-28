@@ -12,6 +12,7 @@ import { privateThings } from '../demo/check.ts';
 import { JOBS } from '../demo/jobs.ts';
 import { partsOf, recordedDriver, usePlayer, type Recording } from '../demo/player.ts';
 import type { Screen } from '../src/store.ts';
+import site from '../vercel.demo.json' with { type: 'json' };
 import { titleOf } from '../src/text.ts';
 
 const FOLDER = path.resolve(import.meta.dirname, '../demo/jobs');
@@ -163,6 +164,19 @@ describe('the built page', () => {
     const picture = fs.readFileSync(path.join(built, tag('og:image')!.slice(site.length)));
     expect([picture.readUInt32BE(16), picture.readUInt32BE(20)]).toEqual([Number(tag('og:image:width')), Number(tag('og:image:height'))]);
     expect(picture.length).toBeLessThan(300_000);
+  });
+
+  it('runs no script but its own, and says something when that script is held back', () => {
+    const [everywhere, assets] = site.headers;
+    const policy = everywhere!.headers.find(({ key }) => key === 'Content-Security-Policy')!.value;
+    expect(policy).toMatch(/^default-src 'none'; script-src 'self'; style-src 'self';/);
+    expect(policy).not.toMatch(/unsafe|\*|http:/);
+    // Files with their content in their name can stay in a browser for ever. A second visit then costs next to nothing.
+    expect(assets).toMatchObject({ source: '/assets/(.*)', headers: [{ key: 'Cache-Control', value: expect.stringContaining('immutable') }, {}] });
+    const page = fs.readFileSync(path.join(built, 'index.html'), 'utf8');
+    expect(page).toMatch(/<div id="root"><p>Opening the demo\. .*Wait 10 minutes/);
+    // Code inside the page would be blocked by the policy.
+    expect(page).not.toMatch(/<script(?![^>]*\bsrc=)|<style| style=| on\w+=/);
   });
 
   it('plays a whole job from static files alone, at phone width', { timeout: 60_000 }, async () => {

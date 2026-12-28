@@ -251,7 +251,7 @@ It is live at https://lowball.dakshdhama.in, on Vercel. Only the built files are
 ```
 npx vitest run packages/web/test/demo.test.ts
 npm run demo:build
-npx vercel deploy packages/web/dist-demo --prod --project lowball
+npx vercel deploy packages/web/dist-demo --prod --project lowball --local-config packages/web/vercel.demo.json
 ```
 
 ### What was built
@@ -293,3 +293,41 @@ npm run demo             builds the static page and shows it on 127.0.0.1
 - Only one deal of each job was recorded, so another deal shows its real price but not its work.
 - The prices are from the day of the recording.
 - The check knows common kinds of keys and names. Somebody should still read a recording before it is published.
+
+## Safety limits and portfolio files
+
+### What can cost money, and what stops it
+
+| Way to lose money | What stops it |
+|---|---|
+| Many jobs in a row, or a script that starts them | `packages/server/wallet.ts`: 2 paid jobs and $0.50 in any 24 hours |
+| Closing the app during scouting, then "Try again", over and over | What was spent is saved after every call, so the 5 cents for the quote stay 5 cents |
+| Adding money at a pause in the command line, past `--cap` | Added money must fit in the cap and in the daily limit |
+| A provider that reports a cost of $0 for a paid call | `meter.ts` works the cost out from the tokens, or keeps the full hold |
+| A provider that charges a fee per request | `max_price.request` is 0, so such a provider is never picked |
+| Somebody who loads the public demo in a loop | It calls no model. Long caching protects the free traffic of the host, and so does a firewall rule (a draft on 28 Dec 2026, see below) |
+
+### How the wallet works
+
+The meter guards one deal. The wallet guards everything together. It is one small SQLite file, `~/.lowball/spending.db`.
+
+1. `startJob()` counts the job. If the repo turns out to be unusable, the job is given back.
+2. `hold(amount)` sets the worst case of a call aside, in the same step that checks the limit. Two programs that ask at the same time cannot both get the last cent.
+3. `settle(id, amount)` replaces that with the real cost.
+
+A row leaves the count 24 hours after it was made. A fixed "per day" would allow four jobs around midnight.
+
+If the program dies between 2 and 3, the hold stays. That counts too much, never too little.
+
+### The public site
+
+`packages/web/vercel.demo.json` holds the headers. `npm run demo` uses the same content policy, so a problem with it shows up on this computer first. One visit is 7 requests. A second one needs far fewer, because the browser keeps the files.
+
+Two firewall rules are drafted in the Vercel project, and do nothing until its owner publishes them: 15 requests from one address in 10 minutes, and only GET and HEAD.
+
+The firewall counts by address. People behind one office network share the count, and an attacker with many addresses does not. On the free plan, 10 minutes is the longest it can wait.
+
+### The video and pictures
+
+`npm run portfolio` makes `docs/portfolio/` again: one video and six pictures, filmed from the built demo. The jobs in it were done by paid models, so the prices are real. The page's clock stands still between two pictures, so the film is smooth on any computer.
+

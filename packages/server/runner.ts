@@ -17,6 +17,7 @@ import { makeReceipt } from './receipt.ts';
 import { connectDocker, removeContainers, Sandbox } from './sandbox.ts';
 import { scout, type Brief, type ScoutResult } from './scout.ts';
 import { printable } from './text.ts';
+import type { WalletStatus } from './wallet.ts';
 import { applyPatch, savePatch, type Change } from './workspace.ts';
 
 /** The message is for the user, and nothing is broken. */
@@ -84,7 +85,7 @@ export class Runner {
 
   // -------------------------------------------------------------- what the user can do
 
-  async setup(): Promise<{ testPrices: boolean; models: Array<{ name: string; role: 'scout' | 'bidder' }>; notes: string[]; free: FreeRequests | null }> {
+  async setup(): Promise<{ testPrices: boolean; models: Array<{ name: string; role: 'scout' | 'bidder' }>; notes: string[]; free: FreeRequests | null; limits: WalletStatus | null }> {
     const { dev, connection } = this.#options;
     const { lineup, notes } = await this.#lineup();
     return {
@@ -92,14 +93,20 @@ export class Runner {
       models: [{ name: lineup.scout.name, role: 'scout' }, ...lineup.bidders.map(({ name }) => ({ name, role: 'bidder' as const }))],
       notes,
       free: dev ? await freeRequests(connection) : null,
+      limits: dev ? null : connection.wallet?.status() ?? null,
     };
   }
 
   /** Returns as soon as the job has its own copy of the repo. Scouting goes on by itself. */
   async create({ repo, job }: { repo: string; job: string }): Promise<string> {
-    const { store, dev, home } = this.#options;
+    const { store, dev, home, connection } = this.#options;
     const { lineup } = await this.#lineup();
-    const prepared = await prepareJob(repo, { home });
+    // Counted before anything else happens, so ten clicks at once are ten jobs. Free models cost nothing.
+    const takeBack = dev ? undefined : connection.wallet?.startJob();
+    const prepared = await prepareJob(repo, { home }).catch((error: unknown) => {
+      takeBack?.();
+      throw error;
+    });
     const { ws } = prepared;
     const info = prepared.info!;
     store.create({ id: ws.id, repo: ws.repo, job, saved: { dev, branch: info.branch, brief: null, task: null, bids: [], deal: null } });
@@ -134,7 +141,7 @@ export class Runner {
       choice = bid && { model: bid.model, name: bid.name, items: bid.items, removed: [], quote: price(bid.items, bid, bid.calibration) };
     }
     if (!choice) throw new NotNow('There is no such deal to take.');
-    this.#keepCap(quoteCost + choice.quote.limit);
+    this.#keepCap(quoteCost + choice.quote.limit, choice.quote.limit);
     const deal = makeDeal(choice, saved.bids, saved.task!);
     const { model, name, notIncluded } = deal;
     const { items, quote } = choice;
@@ -197,7 +204,10 @@ export class Runner {
     }
     const last = this.#options.store.events(id).findLast(({ event }) => event.type === 'paused')?.event;
     if (choice.do === 'again' && last?.type === 'paused' && last.reason === 'limit') throw new NotNow('Add money first. The next call could cross the limit.');
-    if (choice.do === 'add') this.#keepCap(row.quoteCost + row.money!.limit + choice.amount);
+    if (choice.do === 'add') {
+      const { limit, spent } = row.money!;
+      this.#keepCap(row.quoteCost + limit + choice.amount, limit - spent + choice.amount);
+    }
     if (choice.do === 'keep' && !row.progress) throw new NotNow('There is no work to keep yet. Carry on, or undo everything.');
     this.#append(id, [{ type: 'state', state: 'running' }]);
     this.#start(id, (live) => this.#work(id, live, choice.do === 'keep' ? { do: 'stop' } : choice));
@@ -262,6 +272,8 @@ export class Runner {
     const quoteLimit = Math.min(QUOTE_LIMIT, this.#options.cap ?? QUOTE_LIMIT);
     let { brief, task, fileBytes = 0 } = saved;
     const onEvent = (event: LoopEvent) => this.#fromLoop(id, event);
+    /** Saved around every call. Without it, a restart or a cancel would forget what was paid, and `again` would pay twice. */
+    const spending = (before: Micros) => (more: Micros) => store.update(id, { quoteCost: before + more });
     const pauseWith = (why: string) => this.#append(id, [
       { type: 'quoted', spent }, { type: 'paused', reason: 'busy', why }, { type: 'state', state: 'paused' },
     ], { quoteCost: spent });
@@ -271,7 +283,7 @@ export class Runner {
       try {
         const found = await scout({
           job, ws, sandbox, worker: lineup.scout, connection, retryDelayMs, signal, onEvent,
-          limit: quoteLimit - plannedBidCost(lineup.bidders) - spent, resume: this.#scouts.get(id),
+          limit: quoteLimit - plannedBidCost(lineup.bidders) - spent, resume: this.#scouts.get(id), onSpend: spending(spent),
         });
         spent += found.spent;
         store.update(id, { quoteCost: spent });
@@ -283,7 +295,7 @@ export class Runner {
         }
         this.#scouts.delete(id);
         if (end.status !== 'finished') {
-          throw new Error(`Scouting did not work. ${end.status === 'failed' ? end.error : 'The scout did not send a brief that we can use.'}`);
+          throw new Error(`Scouting did not work. ${end.status === 'failed' ? end.error : end.status === 'paused' && end.reason === 'limit' ? `The ${showExact(quoteLimit)} for scouting and bids ran out.` : 'The scout did not send a brief that we can use.'}`);
         }
         brief = end.report satisfies Brief;
         ({ text: task, fileBytes } = await firstMessage(job, brief, { ws, sandbox, items: [], signal }));
@@ -298,6 +310,7 @@ export class Runner {
       // Read now, so a quote cannot move while the user haggles.
       calibrationFor: await loadCalibration(home), limit: quoteLimit - spent,
       onEvent: (_bidder, event) => { if (event.type === 'waiting') onEvent(event); },
+      onSpend: spending(spent),
     });
     if (signal.aborted) return;
     spent += result.spent;
@@ -375,8 +388,11 @@ export class Runner {
     return { lineup, notes };
   }
 
-  #keepCap(total: Micros): void {
-    const { cap } = this.#options;
+  /** `total` is all that the job could cost, and `ahead` the part that is not spent yet. */
+  #keepCap(total: Micros, ahead: Micros): void {
+    const { cap, connection, dev } = this.#options;
+    const broke = dev ? null : connection.wallet?.cannotPay(ahead);
+    if (broke) throw new NotNow(broke);
     if (cap !== undefined && total > cap) throw new NotNow(`With this, the job could cost ${showExact(total)}, and your cap is ${showExact(cap)} for each job.`);
   }
 
@@ -426,7 +442,9 @@ export class Runner {
     await live?.done;
     await undoJob(id, this.#options.home);
     this.#scouts.delete(id);
-    this.#append(id, [{ type: 'state', state: 'cancelled', why }]);
+    // Bids that nobody waited for cost money too, so the last screen shows it.
+    const { quoteCost } = this.#options.store.job(id)!;
+    this.#append(id, [...(quoteCost > 0 ? [{ type: 'quoted', spent: quoteCost } as const] : []), { type: 'state', state: 'cancelled', why }]);
   }
 }
 

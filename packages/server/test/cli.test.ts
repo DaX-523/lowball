@@ -36,16 +36,16 @@ const working = (model: string, ids: string[]) => [
 ];
 
 /** Plays a user who types these lines, in the real sandbox. Only OpenRouter is fake. */
-async function play(lines: string[], replies: Recorded[], more: { args?: string[]; dev?: boolean; remaining?: number; repo?: string } = {}) {
+async function play(lines: string[], replies: Recorded[], more: { args?: string[]; dev?: boolean; remaining?: number; repo?: string; home?: string; env?: Record<string, string> } = {}) {
   const repo = more.repo ?? makeRepo(sampleFiles());
-  const home = tempDir();
+  const home = more.home ?? tempDir();
   const before = snapshot(repo);
   const fake = fakeOpenRouter(replies, { remaining: more.remaining ?? 50 });
   const typed = [...lines];
   let out = '';
   const print = (text: string) => { out += `${text}\n`; };
   const code = await main(['run', '--repo', repo, '--job', 'Users are logged out after a few seconds', ...(more.args ?? [])], {
-    env: { OPENROUTER_API_KEY: 'sk-or-secret', ...(more.dev !== false && { LOWBALL_DEV: '1' }) },
+    env: { OPENROUTER_API_KEY: 'sk-or-secret', ...(more.dev !== false && { LOWBALL_DEV: '1' }), ...more.env },
     home, print, fetch: fake.fetch, retryDelayMs: 0,
     ask: async (question) => {
       const line = typed.shift() ?? null;
@@ -169,9 +169,35 @@ describe('the paid run of 25 Dec 2026, on DeepSeek', () => {
 
   it('cannot make a deal that does not fit in the cap', async () => {
     const { out, untouched } = await job('0.001', ['take 1', 'quit']);
-    expect(out).toContain('of your cap is left. Offer less.');
+    expect(out).toContain('of your cap is left. Take less.');
     expect(out).toContain('No deal.');
     untouched();
+  });
+
+  it('adding money at a pause cannot get around the cap', async () => {
+    const { out, untouched } = await play(['add 0.03', 'keep', 'y'], paid.slice(3), { dev: false, args: ['--model', model, '--limit', '0.0004', '--cap', '0.02', '--test', 'npm test'] });
+    expect(out).toContain('Paused.');
+    expect(out).toMatch(/That can cost up to \$0\.030\d, and only \$0\.0\d+ of your cap is left/);
+    untouched();
+    await expect(play([], [], { dev: false, args: ['--model', model, '--limit', '0.05', '--cap', '0.02'] })).rejects.toThrow('--limit $0.05 is more than --cap $0.02');
+  });
+
+  it('a third paid job in 24 hours does not start, and asks no model', async () => {
+    const home = tempDir();
+    const again = () => play(['quit'], paid.slice(0, 3), { dev: false, args: ['--model', model], home });
+    await again();
+    await again();
+    await expect(again()).rejects.toThrow('You can start 2 paid jobs in 24 hours, and that is used up.');
+    // Free models are not part of it, and a repo that cannot be used does not count.
+    const { code } = await play(['quit'], quoting, { home });
+    expect(code).toBe(0);
+  });
+
+  it('a limit above the money that is left for today does not start a job', async () => {
+    const { home, jobs } = await play(['quit'], paid.slice(0, 3), { dev: false, args: ['--model', model] });
+    expect(jobs).toEqual([]);
+    const tooMuch = () => play([], [], { dev: false, home, args: ['--model', model, '--limit', '0.05'], env: { LOWBALL_DAY_LIMIT: '0.05' } });
+    await expect(tooMuch()).rejects.toThrow(/This can cost up to \$0\.05, and only \$0\.049\d is left of your limit of \$0\.05 for 24 hours/);
   });
 });
 

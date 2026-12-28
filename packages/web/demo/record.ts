@@ -3,6 +3,8 @@
  * It clicks what a user would click, and nobody touches the events afterwards.
  *
  *   node --env-file=.env packages/web/demo/record.ts <id> [...]   paid models, a few cents for each job
+ *
+ * These jobs count for the limits of 24 hours, like any other paid job.
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -15,6 +17,8 @@ import { addEvents, EMPTY_VIEW, type JobView } from '../../core/view.ts';
 import { Store } from '../../server/db.ts';
 import type { Connection } from '../../server/models.ts';
 import { Runner } from '../../server/runner.ts';
+import { limitsFrom, Wallet } from '../../server/wallet.ts';
+import { defaultHome } from '../../server/workspace.ts';
 import { privateThings } from './check.ts';
 import { JOBS, type DemoJob } from './jobs.ts';
 import type { Recording } from './player.ts';
@@ -102,9 +106,10 @@ if (import.meta.main) {
     console.error(apiKey ? `Say which jobs: ${JOBS.map(({ id }) => id).join(', ')}` : 'OPENROUTER_API_KEY is not set.');
     process.exit(1);
   }
+  const wallet = new Wallet(defaultHome(), limitsFrom(process.env));
   for (const demo of chosen) {
     try {
-      const recording = await record(demo, { apiKey }, { say: console.log });
+      const recording = await record(demo, { apiKey, wallet }, { say: console.log });
       console.log(`Saved ${path.relative(process.cwd(), save(recording))}`);
     } catch (error) {
       console.error(error instanceof Error ? error.message : error);

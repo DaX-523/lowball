@@ -17,6 +17,7 @@
     "recording": "npm run --silent build && node packages/web/recording.ts",
     "demo:build": "NODE_ENV=production vite build --config packages/web/vite.demo.config.ts",
     "demo:picture": "npm run --silent demo:build && node packages/web/link-picture.ts",
+    "portfolio": "npm run --silent demo:build && node packages/web/portfolio.ts",
     "demo": "npm run --silent demo:build && vite preview --config packages/web/vite.demo.config.ts",
     "lowball": "node --env-file-if-exists=.env packages/server/cli.ts",
     "sample": "node samples/make.ts",

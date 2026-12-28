@@ -1,12 +1,26 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { get, post, type JobLine, type RepoLine, type Setup } from './api.ts';
 import { nameOf } from './bids.tsx';
+import { useMoney, type Money } from './money.tsx';
 import { Problem } from './parts.tsx';
 
 const STATE: Record<JobLine['state'], string> = {
   draft: 'Starting', scouting: 'Scouting', bidding: 'Waiting for bids', haggling: 'Ready to haggle', installing: 'Waiting for your yes',
   running: 'Running', paused: 'Paused', review: 'Ready to review', applied: 'Applied', cancelled: 'Cancelled', failed: 'Failed',
 };
+
+/** What is left of the limits for paid jobs. `stop` means that no job can start now. */
+function leftToday(limits: Setup['limits'], money: Money): { stop: boolean; says: string } | null {
+  if (!limits) return null;
+  const { jobs, jobsLeft, nextJobAt, moneyLeft } = limits;
+  const all = money.limit(limits.money);
+  if (nextJobAt !== null) {
+    const when = new Date(nextJobAt).toLocaleString('en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit' });
+    return { stop: true, says: `You have used your ${jobs} paid ${jobs === 1 ? 'job' : 'jobs'} for 24 hours. The next one can start on ${when}.` };
+  }
+  if (moneyLeft === 0) return { stop: true, says: `You have spent your ${all} for 24 hours. Try again later.` };
+  return { stop: false, says: `You can start ${jobsLeft} more paid ${jobsLeft === 1 ? 'job' : 'jobs'} in these 24 hours, and spend ${money.limit(moneyLeft)} of ${all}.` };
+}
 
 /** Loads once, and says so when it cannot. */
 function useLoaded<T>(path: string): { data: T | null; error: string | null } {
@@ -53,6 +67,7 @@ export function Start() {
   };
 
   const { data } = setup;
+  const left = leftToday(data?.limits ?? null, useMoney());
   return (
     <main className="mx-auto grid max-w-[1320px] gap-10 px-4 py-8 sm:px-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,4fr)] lg:gap-14 lg:py-14">
       <div>
@@ -76,9 +91,12 @@ export function Start() {
             <textarea id="job" className="field mt-1.5 min-h-32 resize-y" value={job} required placeholder="Users are logged out after a few seconds" onChange={(event) => setJob(event.target.value)} />
           </div>
           {error && <Problem>{error}</Problem>}
+          {left?.stop && !error && (
+            <p role="status" className="border-4 border-ink bg-tint p-3 font-semibold [overflow-wrap:anywhere]">{left.says} To change this, set LOWBALL_JOBS_A_DAY or LOWBALL_DAY_LIMIT in .env and start Lowball again.</p>
+          )}
           <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-            <button className="button button-main wide min-h-14 px-7 text-lg" disabled={sending || !data}>{sending ? 'Making a copy of the repo' : 'Get bids'}</button>
-            <p className="max-w-[46ch]">{data?.testPrices ? 'Nothing is charged: free models do the work.' : 'Scouting and bids cost 5 cents at most. The work costs extra, and you agree on that limit first.'} Your files stay as they are until you apply the work.</p>
+            <button className="button button-main wide min-h-14 px-7 text-lg" disabled={sending || !data || left?.stop}>{sending ? 'Making a copy of the repo' : 'Get bids'}</button>
+            <p className="max-w-[46ch]">{data?.testPrices ? 'Nothing is charged: free models do the work.' : 'Scouting and bids cost 5 cents at most. The work costs extra, and you agree on that limit first.'} Your files stay as they are until you apply the work.{left && !left.stop && <strong> {left.says}</strong>}</p>
           </div>
         </form>
       </div>

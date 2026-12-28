@@ -176,7 +176,7 @@ describe('a failed call and its cost', () => {
 describe('dev mode', () => {
   it('asks only for free providers, and charges test prices from the tokens', async () => {
     const { sent, meter } = await call([good]);
-    expect(sent[0]?.provider).toEqual({ max_price: { prompt: 0, completion: 0 } });
+    expect(sent[0]?.provider).toEqual({ max_price: { prompt: 0, completion: 0, request: 0 } });
     // 1,000 tokens in at $1.25 (Terra's cache-write price) and 200 out at $5, per million.
     expect(meter.spent).toBe(1_250 + 1_000);
   });

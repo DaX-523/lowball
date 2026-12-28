@@ -238,6 +238,15 @@ When the next call does not fit, pause and give the user three choices:
 
 In evals there is nobody to ask, so the runner always picks "Keep the work so far".
 
+**The daily limit.** A deal limit guards one job. A second guard stands behind it, for all paid jobs together: at most 2 jobs and $0.50 in any 24 hours, by default. `LOWBALL_JOBS_A_DAY` and `LOWBALL_DAY_LIMIT` change that. Rules:
+
+- Every paid call, scouting and bids included, is set aside here before it is sent, and settled after. If it does not fit, it is not sent and the job pauses.
+- It is kept in one file, so the app, the command line and the demo recorder count together, and a restart does not reset it. A hold that a crash leaves behind stays counted.
+- A job counts when it starts. A deal, or added money, that does not fit in what is left today is refused with the reason.
+- Free models in dev mode do not count. The evals have `EVAL_LIMIT_USD`.
+
+**Do not believe a price of zero.** If a paid model reports a cost of $0, work the cost out from the tokens. If there are no tokens either, keep the full hold. `max_price` also forbids a fee per request, because our prices do not know one.
+
 ## 8. The agent loop
 
 ```
@@ -300,6 +309,8 @@ Install from the lockfile with scripts off (`npm ci --ignore-scripts`). If Docke
 **Git hooks.** Run every git command from the server with `-c core.hooksPath=/dev/null`, so a hook the agent edited cannot run on the host. In review, mark files that can run code later: package scripts, CI files, hooks and Dockerfiles.
 
 **Local server.** Listen on `127.0.0.1` only. Print a link with a random token. Check the token, the `Host` header and the `Origin` header on every request and on the WebSocket. Without this, any web page the user opens could talk to Lowball. The token is part of the path, so the page needs no cookie, and a strict content policy only lets it load its own files. Only one server can use a Lowball folder at a time.
+
+**Public demo.** It is static files, so it can spend no model money. What can run out is the free traffic of its host. The files with a hash in their name are cached for a year. A content policy only lets the page run its own script. A firewall rule in front of the site should let one address load it about twice in 10 minutes.
 
 ## 10. Events
 

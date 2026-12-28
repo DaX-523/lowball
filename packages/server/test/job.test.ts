@@ -18,7 +18,7 @@ async function start(repo: string, home: string, steps: LanguageModelV4Content[]
     model: 'terra', name: 'Terra', items: [{ id: 'job', title: 'Fix the login timeout' }], notIncluded: [],
     limit, quote: null, prices: pricesOf('openai/gpt-6.1-terra'), task: 'Fix the login timeout',
   };
-  const open = { model, cacheMarkers: false, free: false };
+  const open = { model, cacheMarkers: false, free: false, wallet: undefined };
   return runDeal(await prepareJob(repo, { home }), deal, { testCommand: 'npm test', open, home, ...more });
 }
 

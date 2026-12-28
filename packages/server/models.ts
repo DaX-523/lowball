@@ -4,7 +4,9 @@ import type { Voice } from '@lowball/core/haggle.ts';
 import type { ModelPrices } from '@lowball/core/pricing.ts';
 import models from '../../models.json' with { type: 'json' };
 import { honestStatus } from './agent/call.ts';
+import type { SharedWallet } from './meter.ts';
 import type { PriceBook } from './prices.ts';
+import type { Wallet } from './wallet.ts';
 
 /** A model that can do work, with the prices our code charges for it. */
 export type Worker = {
@@ -61,8 +63,14 @@ export function lineUpOne(book: PriceBook, id: string): Lineup {
   return { scout: worker, bidders: [{ ...worker, voice: (known?.voice ?? 'plain') as Voice }], missing: [] };
 }
 
-export type OpenModel = { model: LanguageModel; cacheMarkers: boolean; free: boolean };
-export type Connection = { apiKey: string; fetch?: typeof globalThis.fetch | undefined };
+/** `wallet` goes with the model, so whoever opens a paid model also gets the limit that belongs to it. */
+export type OpenModel = { model: LanguageModel; cacheMarkers: boolean; free: boolean; wallet: SharedWallet | undefined };
+export type Connection = {
+  apiKey: string;
+  fetch?: typeof globalThis.fetch | undefined;
+  /** The limit for all jobs together. The app always sets it. The evals have their own, EVAL_LIMIT_USD. */
+  wallet?: Wallet | undefined;
+};
 
 export function openModel(worker: Pick<Worker, 'model' | 'prices' | 'free'>, connection: Connection): OpenModel {
   // Looked up at every call, so that a test can put another fetch in its place.
@@ -75,9 +83,12 @@ export function openModel(worker: Pick<Worker, 'model' | 'prices' | 'free'>, con
     model: openrouter(worker.model, {
       reasoning: { effort: 'low' },
       usage: { include: true },
-      provider: { max_price: { prompt: perMillion(worker.prices.input), completion: perMillion(worker.prices.output) } },
+      // Some providers also charge a fee for each request. The meter does not know it, so nobody may.
+      provider: { max_price: { prompt: perMillion(worker.prices.input), completion: perMillion(worker.prices.output), request: 0 } },
     }),
     cacheMarkers: worker.model.startsWith('anthropic/'),
     free: worker.free,
+    // Free models have test prices, so nothing real is spent.
+    wallet: worker.free ? undefined : connection.wallet,
   };
 }

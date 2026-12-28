@@ -223,6 +223,7 @@ export async function workOnDeal({ docker, image, ws }: Prepared, deal: Deal, op
       prices: deal.prices,
       fixedBytes: await fixedBytes(instructions, tools),
       testPrices: options.open.free,
+      wallet: options.open.wallet,
       ...(deal.replyTokens !== undefined && { replyTokens: deal.replyTokens }),
     }, resume?.progress.meter);
     // Also before each call goes out, so the hold is on the screen and saved while the model works.

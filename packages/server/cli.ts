@@ -16,7 +16,8 @@ import { makeReceipt, type Receipt } from './receipt.ts';
 import { Sandbox } from './sandbox.ts';
 import { scout, type Brief, type ScoutResult } from './scout.ts';
 import { oneLine, printable } from './text.ts';
-import { removeWorkspace } from './workspace.ts';
+import { limitsFrom, Wallet } from './wallet.ts';
+import { defaultHome, removeWorkspace } from './workspace.ts';
 
 const USAGE = `Usage:
   npm run lowball -- run --repo <folder> --job "<what to do>" [options]
@@ -31,7 +32,8 @@ Options:
   --cap <dollars>         The most the whole run may cost: scouting, bids and work together
   --limit <dollars>       Skip the bids and set the limit yourself, for example 0.05
 
-LOWBALL_DEV=1 uses free models and test prices. Nothing is charged.`;
+LOWBALL_DEV=1 uses free models and test prices. Nothing is charged.
+LOWBALL_JOBS_A_DAY=2 and LOWBALL_DAY_LIMIT=0.50 are the limits for paid jobs in 24 hours.`;
 
 /** Under this many free requests, a job may not get to its end. */
 const FEW_REQUESTS = 25;
@@ -59,7 +61,7 @@ type Screen = {
   yes: (question: string) => Promise<boolean>;
 };
 
-type Setup = { io: Io; screen: Screen; dev: boolean; book: PriceBook; lineup: Lineup; connection: Connection; retryDelayMs: number | undefined };
+type Setup = { io: Io; screen: Screen; dev: boolean; book: PriceBook; lineup: Lineup; connection: Connection; retryDelayMs: number | undefined; /** --cap, or no end. */ cap: Micros };
 type Values = { repo: string; job: string; test?: string | undefined; install?: string | undefined; model?: string | undefined; limit?: string | undefined; cap?: string | undefined };
 
 export async function main(argv: string[], io: Io): Promise<number> {
@@ -82,11 +84,17 @@ export async function main(argv: string[], io: Io): Promise<number> {
     io.print(USAGE);
     return command ? 1 : 0;
   }
-  const setup = await start(io, values.limit === undefined ? values.model : undefined);
-  return values.limit === undefined ? bidAndRun(setup, { ...values, repo, job }) : runWithLimit(setup, { ...values, repo, job });
+  const cap = values.cap === undefined ? Infinity : parseAmount(values.cap);
+  if (!cap) throw new Error(`"${values.cap}" is not an amount. Try --cap 0.05`);
+  const setup = await start(io, values.limit === undefined ? values.model : undefined, cap);
+  try {
+    return await (values.limit === undefined ? bidAndRun(setup, { ...values, repo, job }) : runWithLimit(setup, { ...values, repo, job }));
+  } finally {
+    setup.connection.wallet?.close();
+  }
 }
 
-async function start(io: Io, only: string | undefined): Promise<Setup> {
+async function start(io: Io, only: string | undefined, cap: Micros): Promise<Setup> {
   const apiKey = io.env.OPENROUTER_API_KEY;
   if (!apiKey) throw new Error('OPENROUTER_API_KEY is not set. Put it in .env in the lowball folder.');
   const dev = io.env.LOWBALL_DEV === '1';
@@ -97,7 +105,7 @@ async function start(io: Io, only: string | undefined): Promise<Setup> {
   };
   const { say } = screen;
   const fetch = io.env.LOWBALL_RECORD ? recordTo(io.env.LOWBALL_RECORD, io.fetch) : io.fetch;
-  const connection: Connection = { apiKey, fetch };
+  const limits = limitsFrom(io.env);
 
   const book = await loadPrices({ fresh: true, ...(io.home && { home: io.home }), ...(io.fetch && { fetch: io.fetch }) });
   if (book.old) say(`The price list could not be loaded, so prices are from ${book.savedAt.toISOString().slice(0, 10)}.`);
@@ -105,6 +113,8 @@ async function start(io: Io, only: string | undefined): Promise<Setup> {
   const lineup = only ? lineUpOne(book, only) : lineUp(book, dev);
   for (const why of lineup.missing) say(`Not bidding: ${why}.`);
 
+  // Opened last, because everything above can still fail. Free models spend nothing, so they need no guard.
+  const connection: Connection = { apiKey, fetch, wallet: dev ? undefined : new Wallet(io.home ?? defaultHome(), limits) };
   const names = [...new Set([lineup.scout, ...lineup.bidders].map((worker) => worker.model))];
   say(`Code from this repo goes to these models through OpenRouter: ${names.join(', ')}.`);
   if (dev) {
@@ -114,7 +124,18 @@ async function start(io: Io, only: string | undefined): Promise<Setup> {
     say(free ? `Free requests left today: ${free.remaining} of ${free.limit}.` : 'OpenRouter did not say how many free requests are left today.');
     if (free && free.remaining < FEW_REQUESTS) say(`Warning: that is under ${FEW_REQUESTS}, so this job may pause before it is done. The count starts again at 00:00 UTC.`);
   }
-  return { io, screen, dev, book, lineup, connection, retryDelayMs: io.retryDelayMs ?? (dev ? DEV_RETRY_DELAY : undefined) };
+  return { io, screen, dev, book, lineup, connection, cap, retryDelayMs: io.retryDelayMs ?? (dev ? DEV_RETRY_DELAY : undefined) };
+}
+
+/** Counts the job, and makes its copy of the repo. A job that cannot begin does not count. */
+async function begin({ io, screen, connection }: Setup, repo: string): Promise<Prepared> {
+  const takeBack = connection.wallet?.startJob();
+  try {
+    return await prepareJob(repo, { home: io.home, note: (text) => screen.say(`  ${text}`) });
+  } catch (error) {
+    takeBack?.();
+    throw error;
+  }
 }
 
 // ---------------------------------------------------------------- without bids
@@ -130,7 +151,11 @@ async function runWithLimit(setup: Setup, values: Values): Promise<number> {
   const worker: Worker | null = known ?? (prices && { model: values.model!, standsFor: values.model!, name: values.model!, prices, free: false });
   if (!worker) throw new Error(`${values.model} cannot do this: ${dev ? 'in dev mode, only the models in models.json can work' : 'it has no price or cannot use tools'}.`);
 
-  const prepared = await prepareJob(values.repo, { home: io.home, note: (text) => screen.say(`  ${text}`) });
+  if (limit > setup.cap) throw new Error(`--limit ${showExact(limit)} is more than --cap ${showExact(setup.cap)}.`);
+  const broke = setup.connection.wallet?.cannotPay(limit);
+  if (broke) throw new Error(broke);
+
+  const prepared = await begin(setup, values.repo);
   const deal: Deal = {
     model: worker.model, name: worker.name, items: [{ id: 'job', title: oneLine(values.job, 200) }], notIncluded: [],
     limit, quote: null, prices: worker.prices, task: values.job,
@@ -143,7 +168,7 @@ async function runWithLimit(setup: Setup, values: Values): Promise<number> {
 async function bidAndRun(setup: Setup, values: Values): Promise<number> {
   const { io, screen, lineup } = setup;
   const { say } = screen;
-  const prepared = await prepareJob(values.repo, { home: io.home, note: (text) => say(`  ${text}`) });
+  const prepared = await begin(setup, values.repo);
   let agreed: Awaited<ReturnType<typeof agree>>;
   try {
     agreed = await agree(setup, prepared, values);
@@ -162,11 +187,9 @@ async function bidAndRun(setup: Setup, values: Values): Promise<number> {
 }
 
 async function agree(setup: Setup, prepared: Prepared, values: Values) {
-  const { io, screen, lineup, connection, retryDelayMs } = setup;
+  const { io, screen, lineup, connection, retryDelayMs, cap } = setup;
   const { say } = screen;
   const { ws } = prepared;
-  const cap = values.cap === undefined ? Infinity : parseAmount(values.cap);
-  if (!cap) throw new Error(`"${values.cap}" is not an amount. Try --cap 0.05`);
   const quoteLimit = Math.min(QUOTE_LIMIT, cap);
   // Frozen here, so a quote cannot move while the user haggles.
   const calibrationFor = await loadCalibration(io.home);
@@ -199,7 +222,7 @@ async function agree(setup: Setup, prepared: Prepared, values: Values) {
   for (const { name, why } of result.failed) say(`  No bid from ${name}: ${why}`);
   if (result.bids.length === 0) return { deal: null, commands, spent };
 
-  const choice = await haggle(io, screen, result.bids, spent, cap - spent);
+  const choice = await haggle(io, screen, result.bids, spent, roomFor(setup, spent));
   if (!choice) return { deal: null, commands, spent };
   return { deal: makeDeal(choice, result.bids, task), commands, spent };
 }
@@ -231,6 +254,14 @@ async function scoutUntilDone(setup: Setup, { ws }: Prepared, sandbox: Sandbox, 
   }
 }
 
+/** Says why an amount that is not spent yet is too much, or null if it is fine. */
+type TooMuch = (ahead: Micros) => string | null;
+/** A deal, and money that is added to one, must fit in --cap and in the limit for 24 hours. */
+const roomFor = ({ cap, connection }: Setup, spent: Micros): TooMuch => (ahead) =>
+  ahead > cap - spent
+    ? `That can cost up to ${showExact(ahead)}, and only ${showExact(Math.max(0, cap - spent))} of your cap is left. Take less.`
+    : connection.wallet?.cannotPay(ahead) ?? null;
+
 const HELP = `  take <bid>            Take a whole bid, for example "take 2"
   take                  Take the last counter-offer
   offer <bid> <amount>  Offer less, for example "offer 2 0.05"
@@ -239,7 +270,7 @@ const HELP = `  take <bid>            Take a whole bid, for example "take 2"
   quit                  No deal`;
 
 /** The user talks, and code answers. No model is called here, so haggling is instant and free. */
-export async function haggle(io: Pick<Io, 'ask'>, { say }: Pick<Screen, 'say'>, bids: BidResult['bids'], spent: Micros, most = Infinity): Promise<Choice | null> {
+export async function haggle(io: Pick<Io, 'ask'>, { say }: Pick<Screen, 'say'>, bids: BidResult['bids'], spent: Micros, tooMuch: TooMuch = () => null): Promise<Choice | null> {
   const locked = new Set<Kind>();
   let counter: Choice | null = null;
   let offers = 0;
@@ -252,11 +283,10 @@ export async function haggle(io: Pick<Io, 'ask'>, { say }: Pick<Screen, 'say'>, 
     });
     say(`\nThe limit is the most you can pay for the work. Scouting and bids cost ${showExact(spent)} on top.\n${HELP}`);
   };
-  /** With --cap, a deal must also fit in what is left of the cap. */
   const fits = (choice: Choice) => {
-    if (choice.quote.limit <= most) return true;
-    say(`That deal has a limit of ${showExact(choice.quote.limit)}, and only ${showExact(most)} of your cap is left. Offer less.`);
-    return false;
+    const why = tooMuch(choice.quote.limit);
+    if (why) say(why);
+    return why === null;
   };
   showBids();
 
@@ -326,7 +356,7 @@ async function work(setup: Setup, prepared: Prepared, deal: Deal, worker: Worker
     retryDelayMs,
     onEvent: (event) => printEvent(screen, event),
     onPause: async (pause) => {
-      const choice = await askAfterPause(io, screen, pause);
+      const choice = await askAfterPause(io, screen, pause, roomFor(setup, quoteCost + pause.spent));
       undo = choice === 'undo';
       return choice === 'undo' ? { do: 'stop' } : choice;
     },
@@ -346,7 +376,7 @@ async function work(setup: Setup, prepared: Prepared, deal: Deal, worker: Worker
   return 0;
 }
 
-async function askAfterPause(io: Io, { say }: Screen, pause: Pause): Promise<Exclude<PauseChoice, { do: 'leave' }> | 'undo'> {
+async function askAfterPause(io: Io, { say }: Screen, pause: Pause, tooMuch: TooMuch): Promise<Exclude<PauseChoice, { do: 'leave' }> | 'undo'> {
   say(`\nPaused. Spent $${dollars(pause.spent)} of $${dollars(pause.limit)}.`);
   if (pause.reason === 'limit') say('The next call could cross the limit, so nothing more was sent.');
   if (pause.reason === 'busy') say(pause.why ?? 'The provider is busy.');
@@ -359,7 +389,12 @@ async function askAfterPause(io: Io, { say }: Screen, pause: Pause): Promise<Exc
     if (word === 'undo') return 'undo';
     if (word === 'again' && pause.reason !== 'limit') return { do: 'again' };
     const amount = parseAmount(rest.join(' '));
-    if (word === 'add' && amount) return { do: 'add', amount };
+    if (word === 'add' && amount) {
+      const why = tooMuch(pause.limit - pause.spent + amount);
+      if (!why) return { do: 'add', amount };
+      say(why);
+      continue;
+    }
     say(`Type "${pause.reason === 'limit' ? 'add 0.05' : 'again'}", "keep" or "undo".`);
   }
 }
