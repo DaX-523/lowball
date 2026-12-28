@@ -53,9 +53,23 @@ function Exchange({ recordings }: { recordings: Recording[] }) {
   return null;
 }
 
+const LINK = 'inline-flex min-h-11 items-center underline decoration-3 underline-offset-4 hover:bg-tint';
+
+function Maker() {
+  return (
+    <footer className="border-t-4 border-ink">
+      <div className="mx-auto flex max-w-[1320px] flex-wrap items-center gap-x-10 gap-y-1 px-4 py-6 text-lg sm:px-8">
+        <p className="wide font-extrabold">Built by Daksh Dhama</p>
+        <a className={LINK} href="https://dakshdhama.in">dakshdhama.in</a>
+        <a className={LINK} href="https://github.com/DaX-523/lowball">Code on GitHub</a>
+      </div>
+    </footer>
+  );
+}
+
 export function DemoStart({ recordings }: { recordings: Recording[] }) {
   const { limit, exact, symbol } = useMoney();
-  return (
+  return (<>
     <main className="mx-auto grid max-w-[1320px] gap-10 px-4 py-8 sm:px-8 lg:gap-14 lg:py-14">
       <div className="grid gap-x-14 gap-y-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-end">
         <div>
@@ -96,5 +110,6 @@ export function DemoStart({ recordings }: { recordings: Recording[] }) {
         <p>This page has no server behind it, and nothing you type leaves your browser.</p>
       </section>
     </main>
-  );
+    <Maker />
+  </>);
 }

@@ -194,6 +194,10 @@ describe('the built page', () => {
 
       await page.goto(url);
       await fits();
+      const maker = page.getByRole('contentinfo');
+      await maker.getByText('Built by Daksh Dhama').waitFor();
+      expect(await maker.getByRole('link').evaluateAll((links) => links.map((link) => (link as HTMLAnchorElement).href)))
+        .toEqual(['https://dakshdhama.in/', 'https://github.com/DaX-523/lowball']);
       for (const recording of recordings) {
         const first = recording.events[0]!.event as EventOf<'job'>;
         await page.getByRole('link', { name: titleOf(first.job) }).click();
