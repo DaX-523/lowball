@@ -305,7 +305,7 @@ npm run demo             builds the static page and shows it on 127.0.0.1
 | Adding money at a pause in the command line, past `--cap` | Added money must fit in the cap and in the daily limit |
 | A provider that reports a cost of $0 for a paid call | `meter.ts` works the cost out from the tokens, or keeps the full hold |
 | A provider that charges a fee per request | `max_price.request` is 0, so such a provider is never picked |
-| Somebody who loads the public demo in a loop | It calls no model. Long caching protects the free traffic of the host, and so does a firewall rule (a draft on 28 Dec 2026, see below) |
+| Somebody who loads the public demo in a loop | It calls no model. Long caching protects the free traffic of the host, and so does a firewall rule |
 
 ### How the wallet works
 
@@ -323,7 +323,7 @@ If the program dies between 2 and 3, the hold stays. That counts too much, never
 
 `packages/web/vercel.demo.json` holds the headers. `npm run demo` uses the same content policy, so a problem with it shows up on this computer first. One visit is 7 requests. A second one needs far fewer, because the browser keeps the files.
 
-Two firewall rules are drafted in the Vercel project, and do nothing until its owner publishes them: 15 requests from one address in 10 minutes, and only GET and HEAD.
+Two firewall rules in the Vercel project are live since 28 Dec 2026: 15 requests from one address in 10 minutes, and only GET and HEAD. Tested on the live site: a whole visit works, the 16th request gets the answer 429, and a POST gets 403. To see or change them: `npx vercel firewall rules list --project lowball`.
 
 The firewall counts by address. People behind one office network share the count, and an attacker with many addresses does not. On the free plan, 10 minutes is the longest it can wait.
 

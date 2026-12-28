@@ -310,7 +310,7 @@ Install from the lockfile with scripts off (`npm ci --ignore-scripts`). If Docke
 
 **Local server.** Listen on `127.0.0.1` only. Print a link with a random token. Check the token, the `Host` header and the `Origin` header on every request and on the WebSocket. Without this, any web page the user opens could talk to Lowball. The token is part of the path, so the page needs no cookie, and a strict content policy only lets it load its own files. Only one server can use a Lowball folder at a time.
 
-**Public demo.** It is static files, so it can spend no model money. What can run out is the free traffic of its host. The files with a hash in their name are cached for a year. A content policy only lets the page run its own script. A firewall rule in front of the site should let one address load it about twice in 10 minutes.
+**Public demo.** It is static files, so it can spend no model money. What can run out is the free traffic of its host. The files with a hash in their name are cached for a year. A content policy only lets the page run its own script. A firewall rule in front of the site lets one address load it about twice in 10 minutes.
 
 ## 10. Events
 
