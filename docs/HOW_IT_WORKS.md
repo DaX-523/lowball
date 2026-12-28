@@ -246,7 +246,13 @@ The evals ran with paid models on 25 Dec 2026. The numbers are only in the READM
 
 ## Milestone 5: the public demo
 
-It is built and tried on this computer only. Nothing is published.
+It is live at https://lowball.dakshdhama.in, on Vercel. Only the built files are uploaded, by hand, so Vercel has no access to the repo and a push does not change the site. To publish a new version, run the test for private text, build, and upload:
+
+```
+npx vitest run packages/web/test/demo.test.ts
+npm run demo:build
+npx vercel deploy packages/web/dist-demo --prod --project lowball
+```
 
 ### What was built
 

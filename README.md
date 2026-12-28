@@ -1,12 +1,14 @@
 # Lowball
 
+**[Try the live demo: lowball.dakshdhama.in](https://lowball.dakshdhama.in)**
+
 A coding agent you haggle with: three models bid on your job, you take a bid or offer less, and the price you agree on is a hard limit.
 
 ![A recorded job: three bids, an offer below the limit, the work with a running meter, and the review](docs/lowball.gif)
 
 *A recorded job. Free models did this one, so its prices are test prices.*
 
-There is no live demo yet. It is built, but not published: `npm run demo` shows it on your own computer. It plays three recorded jobs, and you can haggle with their bids.
+The live demo plays three recorded jobs, and you can haggle with their bids. No model runs in it, and nothing is charged. `npm run demo` shows the same page on your own computer.
 
 Built with [Claude Code](https://claude.com/claude-code).
 

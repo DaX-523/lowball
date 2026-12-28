@@ -111,3 +111,5 @@ A fresh reviewer solved all 10 tasks, passed all hidden tests at the first try, 
 | The demo is always built with `NODE_ENV=production` | A development build of React has the folder names of this computer in it. A test found that | Trust the shell that builds it |
 | The test for private text looks at the files that get published, not only at the recordings | The build could add something | Check the recordings only |
 | The picture of a shared link is made from the built page and a recorded job | Its fonts, colours and numbers stay true | Draw it by hand |
+| Vercel hosts it | `dakshdhama.in` is already there, the free plan covers a personal site, and the page is only files | GitHub Pages, which needs a public repo on a free plan |
+| The built files are uploaded by hand, and the project is not connected to GitHub | Vercel gets no access to the private repo, and nothing goes public by accident with a push | Publish on every push |
