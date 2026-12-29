@@ -125,6 +125,7 @@ A fresh reviewer solved all 10 tasks, passed all hidden tests at the first try, 
 | The site is limited by a rule at the host, not in the page | The page is only files. A counter in the browser is gone with a new window | A server only for counting, which costs money itself |
 | The site may be shown in a frame on `dakshdhama.in` only | The portfolio may want to show it | No frames at all |
 | The portfolio video has captions and no sound | It can play by itself on a page, and nobody has to listen | A voice |
+| The six-second preview shows an offer, the smaller deal and the meter, and plays the work much faster than it was | A project card gets one look, and haggling is what the project is about | The first seconds of the long video |
 
 ## A cleaner history, 28 Dec 2026
 

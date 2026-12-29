@@ -4,7 +4,7 @@
  * Needs Chrome and ffmpeg.
  *
  *   npm run portfolio               everything
- *   npm run portfolio -- pictures   only the pictures, or: video
+ *   npm run portfolio -- pictures   only the pictures, or: video, preview
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -22,14 +22,17 @@ const SCREEN = { width: 1280, height: 720 };
 const SCALE = 1.5;
 /** The line of text at the bottom of the video. */
 const CAPTION = 64;
+/** The short preview, without captions. It is made twice as big and then made smaller, which gives cleaner letters. */
+const SMALL = { width: 960, height: 540 };
 const SITE = 'lowball.dakshdhama.in';
 
 const REFUND = /We pay back too much/;
 const PARCELS = /Send an order in several parcels/;
 const TERRA = 'GPT-6.1 Terra';
 
-const { receipt } = (JSON.parse(readFileSync(path.join(import.meta.dirname, 'demo/jobs/refund.json'), 'utf8')) as Recording)
-  .events.map(({ event }) => event).find((event) => event.type === 'receipt')!;
+const refund = (JSON.parse(readFileSync(path.join(import.meta.dirname, 'demo/jobs/refund.json'), 'utf8')) as Recording).events.map(({ event }) => event);
+const { receipt } = refund.find((event) => event.type === 'receipt')!;
+const lastStep = refund.findLast((event) => event.type === 'step')!.n;
 
 // ---------------------------------------------------------------- the page
 
@@ -90,6 +93,13 @@ async function drawCard(studio: Studio, html: string, file: string): Promise<voi
 // ---------------------------------------------------------------- the camera
 
 type Frame = { file: string; count: number };
+/** The part of the page that is in the picture. It has the shape of the film, so it needs no height. */
+type View = { x: number; y: number; width: number };
+type Each = (eased: number, share: number) => Promise<void> | void;
+
+const between = (from: View, to: View, part: number): View => ({
+  x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part, width: from.width + (to.width - from.width) * part,
+});
 
 /**
  * Films a page one picture at a time. The page's clock stands still in between, so the film is
@@ -98,21 +108,25 @@ type Frame = { file: string; count: number };
 class Camera {
   readonly frames: Frame[] = [];
   readonly page: Page;
+  /** Where the camera looks. Without a view it takes the whole screen. */
+  view: View | null = null;
+  /** How many times faster than real time the page runs. */
+  speed = 1;
   readonly #folder: string;
-  readonly #shoot: () => Promise<Buffer>;
+  readonly #shoot: (view: View | null) => Promise<Buffer>;
   #at = { x: 1_100, y: 560 };
   /** The pointer is only in the picture around a click. It would cover text. */
   #pointing = false;
   #time = 0;
 
-  private constructor(page: Page, folder: string, shoot: () => Promise<Buffer>) {
+  private constructor(page: Page, folder: string, shoot: (view: View | null) => Promise<Buffer>) {
     this.page = page;
     this.#folder = folder;
     this.#shoot = shoot;
   }
 
-  static async on(studio: Studio, folder: string): Promise<Camera> {
-    const context = await studio.browser.newContext({ viewport: SCREEN, deviceScaleFactor: SCALE });
+  static async on(studio: Studio, folder: string, viewport = SCREEN, caption = CAPTION): Promise<Camera> {
+    const context = await studio.browser.newContext({ viewport, deviceScaleFactor: SCALE });
     const page = await context.newPage();
     page.setDefaultTimeout(20_000);
     await page.clock.install();
@@ -123,7 +137,7 @@ class Camera {
       const line = document.createElement('div');
       line.id = 'caption';
       Object.assign(line.style, {
-        position: 'fixed', left: '0', right: '0', bottom: '0', height: `${height}px`, zIndex: '2147483646', display: 'flex', alignItems: 'center', justifyContent: 'center',
+        position: 'fixed', left: '0', right: '0', bottom: '0', height: `${height}px`, zIndex: '2147483646', display: height ? 'flex' : 'none', alignItems: 'center', justifyContent: 'center',
         background: '#fff', borderTop: '4px solid #1b1a17', color: '#1b1a17', fontSize: '25px', fontWeight: '750', letterSpacing: '-0.005em', pointerEvents: 'none',
       });
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -136,9 +150,12 @@ class Camera {
       svg.append(arrow);
       document.body.append(line, svg);
       document.body.style.paddingBottom = `${height}px`;
-    }, CAPTION);
+    }, caption);
     const cdp = await context.newCDPSession(page);
-    return new Camera(page, folder, async () => Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true })).data, 'base64'));
+    // The browser draws a view at the size of the film, so letters stay sharp however close it is.
+    const clip = ({ x, y, width }: View) => ({ x, y, width, height: (width * SMALL.height) / SMALL.width, scale: (2 * SMALL.width) / width });
+    return new Camera(page, folder, async (view) =>
+      Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true, ...(view && { clip: clip(view) }) })).data, 'base64'));
   }
 
   async say(text: string): Promise<void> {
@@ -154,19 +171,19 @@ class Camera {
       for (const animation of document.getAnimations()) { animation.pause(); animation.currentTime = time; }
     }, { ...this.#at, time: this.#time, shown: this.#pointing });
     const file = path.join(this.#folder, `${String(this.frames.length).padStart(5, '0')}.png`);
-    writeFileSync(file, await this.#shoot());
+    writeFileSync(file, await this.#shoot(this.view));
     this.frames.push({ file, count });
   }
 
   /** Lets the page run while it is filmed. */
-  async roll(ms: number, each: (part: number) => Promise<void> = async () => {}): Promise<void> {
+  async roll(ms: number, each: Each = () => {}): Promise<void> {
     const total = Math.round((ms / 1000) * FPS);
     for (let frame = 1; frame <= total; frame++) {
-      const next = Math.round(((Math.round((this.#time / 1000) * FPS) + 1) * 1000) / FPS);
+      const next = Math.round(((Math.round((this.#time / 1000) * FPS) + this.speed) * 1000) / FPS);
       await this.page.clock.runFor(next - this.#time);
       this.#time = next;
       const part = frame / total;
-      await each(part < 0.5 ? 4 * part ** 3 : 1 - (-2 * part + 2) ** 3 / 2);
+      await each(part < 0.5 ? 4 * part ** 3 : 1 - (-2 * part + 2) ** 3 / 2, part);
       await this.#picture();
     }
   }
@@ -194,20 +211,34 @@ class Camera {
     throw new Error(`Never seen: ${what}`);
   }
 
-  async pointAt(what: Locator, ms = 650): Promise<void> {
+  /** Moves the camera to another part of the page while the page runs. */
+  async glide(to: View, ms: number): Promise<void> {
+    const from = this.view!;
+    await this.roll(ms, (part) => { this.view = between(from, to, part); });
+  }
+
+  async pointAt(what: Locator, ms = 650, also: Each = () => {}): Promise<void> {
     const box = (await what.boundingBox())!;
-    if (box.y < 0 || box.y + box.height > SCREEN.height - CAPTION) throw new Error(`Out of the picture: ${what}`);
+    if (!this.view && (box.y < 0 || box.y + box.height > SCREEN.height - CAPTION)) throw new Error(`Out of the picture: ${what}`);
     this.#pointing = true;
     const from = { ...this.#at };
     const to = { x: box.x + Math.min(box.width / 2, 170), y: box.y + box.height / 2 };
-    await this.roll(ms, async (part) => {
+    await this.roll(ms, async (part, share) => {
       this.#at = { x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part };
       await this.page.mouse.move(this.#at.x, this.#at.y);
+      await also(part, share);
     });
   }
 
-  async click(what: Locator): Promise<void> {
-    await this.pointAt(what);
+  /** For a shot that starts with the pointer in the picture. */
+  async startPointerAt(x: number, y: number): Promise<void> {
+    this.#pointing = true;
+    this.#at = { x, y };
+    await this.page.mouse.move(x, y);
+  }
+
+  async click(what: Locator, ms?: number, also?: Each): Promise<void> {
+    await this.pointAt(what, ms, also);
     await this.hold(150);
     await this.page.mouse.down();
     await this.page.mouse.up();
@@ -270,13 +301,17 @@ async function haggleScene(camera: Camera): Promise<void> {
   await camera.click(haggling(page).getByRole('button', { name: 'Take this deal' }));
 }
 
-async function workScene(camera: Camera): Promise<void> {
-  const { page } = camera;
+async function takeRefundDeal(page: Page): Promise<void> {
   await toBids(page, REFUND);
   const offer = await offerForRefund(page);
   await page.getByLabel(`Your offer to ${TERRA}`).fill(offer);
   await page.getByRole('button', { name: 'Make an offer' }).click();
   await haggling(page).getByRole('button', { name: 'Take this deal' }).click();
+}
+
+async function workScene(camera: Camera): Promise<void> {
+  const { page } = camera;
+  await takeRefundDeal(page);
   await page.evaluate(() => scrollTo(0, 0));
   await camera.say('Before every call, the meter holds back the most it can cost.');
   await camera.rollUntil(page.getByText('This is the end of the recording.'), 25_000);
@@ -316,38 +351,93 @@ async function limitScene(camera: Camera): Promise<void> {
   await camera.hold(2_600);
 }
 
-async function makeVideo(studio: Studio, folder: string): Promise<void> {
-  const cards = { cover: path.join(folder, 'cover.png'), last: path.join(folder, 'last.png') };
-  const film = async (name: string, scene: (camera: Camera) => Promise<void>): Promise<Frame[]> => {
-    const place = path.join(folder, name);
-    mkdirSync(place);
-    // Its own browser, so the scenes do not wait for each other.
-    const browser = await chromium.launch({ channel: 'chrome' });
-    try {
-      const camera = await Camera.on({ ...studio, browser }, place);
-      await scene(camera);
-      return camera.frames;
-    } finally {
-      await browser.close();
-    }
+/** The preview, first half: an offer and the smaller deal. There is nothing to read but the page. */
+async function shortHaggleScene(camera: Camera): Promise<void> {
+  const { page } = camera;
+  await toBids(page, REFUND);
+  const offer = await offerForRefund(page);
+  await page.getByLabel(`Your offer to ${TERRA}`).focus();
+  /** The lower edge of the haggling panel stays just inside the picture, however close the camera is. */
+  const panel = async (x: number, width: number): Promise<View> => {
+    const box = (await haggling(page).boundingBox())!;
+    return { x, width, y: box.y + box.height + 22 - width * (SMALL.height / SMALL.width) };
   };
-  const [haggle, work, limit] = await Promise.all([
-    film('haggle', haggleScene), film('work', workScene), film('limit', limitScene), drawCard(studio, COVER, cards.cover), drawCard(studio, LAST, cards.last),
-  ]);
-  const frames = [{ file: cards.cover, count: 2.2 * FPS }, ...haggle!, ...work!, ...limit!, { file: cards.last, count: 3.5 * FPS }];
+  const wide = await panel(0, TALL.width);
+  const close = await panel(16, 640);
+  camera.view = wide;
+  await camera.startPointerAt(560, wide.y + 260);
+  await camera.hold(200);
+  let typed = 0;
+  await camera.click(page.getByRole('button', { name: 'Make an offer' }), 850, async (eased, share) => {
+    camera.view = between(wide, close, eased);
+    for (; typed < Math.min(offer.length, Math.floor(share * 1.4 * offer.length)); typed++) await page.keyboard.type(offer[typed]!);
+  });
+  await page.getByText(/You offered/).first().waitFor();
+  await camera.glide(await panel(16, TALL.width - 32), 500);
+  await camera.hold(900);
+  await camera.pointAt(haggling(page).getByRole('button', { name: 'Take this deal' }), 450);
+  await camera.hold(200);
+}
+
+/** The second half: the same deal, much faster than it was. The meter shows what each reply really cost, up to the cost on the receipt. */
+async function shortWorkScene(camera: Camera): Promise<void> {
+  const { page } = camera;
+  await takeRefundDeal(page);
+  const meter = page.getByRole('region', { name: 'Meter' });
+  await camera.skipTo(meter, 2_000);
+  camera.view = { x: 0, y: 0, width: WIDE.width };
+  camera.speed = 7;
+  await camera.glide({ x: 0, y: (await meter.boundingBox())!.y - 118, width: 744 }, 700);
+  await camera.rollUntil(page.getByText(`Step ${lastStep} of`), 4_000);
+  if (!(await meter.innerText()).includes(digits(receipt.workCost).slice(0, 6))) throw new Error('The meter in the preview is not at the cost on the receipt.');
+  await camera.hold(1_100);
+}
+/** The whole page fits in these, so nothing has to scroll. Only the camera moves. */
+const TALL = { width: 880, height: 2_400 };
+const WIDE = { width: 1_280, height: 2_400 };
+
+/** Films one scene in a browser of its own, so the scenes do not wait for each other. */
+async function film(studio: Studio, folder: string, name: string, scene: (camera: Camera) => Promise<void>, ...how: [viewport?: typeof SCREEN, caption?: number]): Promise<Frame[]> {
+  const place = path.join(folder, name);
+  mkdirSync(place);
+  const browser = await chromium.launch({ channel: 'chrome' });
+  try {
+    const camera = await Camera.on({ ...studio, browser }, place, ...how);
+    await scene(camera);
+    return camera.frames;
+  } finally {
+    await browser.close();
+  }
+}
+
+/** Turns the pictures into a film without sound, and says how long it is and how big. */
+function develop(frames: Frame[], reel: string, name: string, { width, height }: typeof SMALL, quality: number): void {
   // One numbered name for every frame. A list with times would be shorter, but ffmpeg rounds those, and loses pictures.
-  const reel = path.join(folder, 'reel');
   mkdirSync(reel);
   let at = 0;
   for (const { file, count } of frames) for (let n = 0; n < Math.round(count); n++) symlinkSync(file, path.join(reel, `${String(at++).padStart(6, '0')}.png`));
-  const to = path.join(OUT, 'lowball-demo.mp4');
+  const to = path.join(OUT, name);
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(FPS), '-i', path.join(reel, '%06d.png'),
-    '-vf', `scale=1920:1080:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p`,
-    '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-tune', 'animation', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
+    '-vf', `scale=${width}:${height}:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p`,
+    '-c:v', 'libx264', '-preset', 'medium', '-crf', String(quality), '-tune', 'animation', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
     // The start of the file says how to play it, so a web page can begin before it has all of it.
     '-movflags', '+faststart', '-an', to]);
+  console.log(`${name}: ${(at / FPS).toFixed(1)} seconds, ${(statSync(to).size / 1_000_000).toFixed(1)} MB`);
+}
+
+async function makePreview(studio: Studio, folder: string): Promise<void> {
+  const halves = await Promise.all([film(studio, folder, 'short-haggle', shortHaggleScene, TALL, 0), film(studio, folder, 'short-work', shortWorkScene, WIDE, 0)]);
+  develop(halves.flat(), path.join(folder, 'short-reel'), 'preview.mp4', SMALL, 27);
+}
+
+async function makeVideo(studio: Studio, folder: string): Promise<void> {
+  const cards = { cover: path.join(folder, 'cover.png'), last: path.join(folder, 'last.png') };
+  const [haggle, work, limit] = await Promise.all([
+    film(studio, folder, 'haggle', haggleScene), film(studio, folder, 'work', workScene), film(studio, folder, 'limit', limitScene), drawCard(studio, COVER, cards.cover), drawCard(studio, LAST, cards.last),
+  ]);
+  const frames = [{ file: cards.cover, count: 2.2 * FPS }, ...haggle!, ...work!, ...limit!, { file: cards.last, count: 3.5 * FPS }];
+  develop(frames, path.join(folder, 'reel'), 'lowball-demo.mp4', { width: 1920, height: 1080 }, 19);
   for (const [name, scene] of Object.entries({ haggle, work, limit })) console.log(`${name}: ${(scene!.reduce((sum, { count }) => sum + count, 0) / FPS).toFixed(1)} seconds`);
-  console.log(`lowball-demo.mp4: ${(at / FPS).toFixed(0)} seconds, ${(statSync(to).size / 1_000_000).toFixed(1)} MB`);
 }
 
 // ---------------------------------------------------------------- pictures
@@ -422,7 +512,8 @@ const folder = mkdtempSync(path.join(tmpdir(), 'lowball-film-'));
 const server = await preview({ configFile: path.join(import.meta.dirname, 'vite.demo.config.ts'), logLevel: 'silent', preview: { port: 0 } });
 const studio: Studio = { browser: await chromium.launch({ channel: 'chrome' }), url: server.resolvedUrls!.local[0]! };
 try {
-  await Promise.all([only !== 'video' && makePictures(studio), only !== 'pictures' && makeVideo(studio, folder)]);
+  const wanted = (part: string) => !only || only === part;
+  await Promise.all([wanted('pictures') && makePictures(studio), wanted('video') && makeVideo(studio, folder), wanted('preview') && makePreview(studio, folder)]);
 } finally {
   await studio.browser.close();
   await server.close();

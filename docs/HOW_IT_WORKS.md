@@ -329,5 +329,5 @@ The firewall counts by address. People behind one office network share the count
 
 ### The video and pictures
 
-`npm run portfolio` makes `docs/portfolio/` again: one video and six pictures, filmed from the built demo. The jobs in it were done by paid models, so the prices are real. The page's clock stands still between two pictures, so the film is smooth on any computer.
+`npm run portfolio` makes `docs/portfolio/` again: one video, a six-second preview and six pictures, filmed from the built demo. The jobs in it were done by paid models, so the prices are real. The page's clock stands still between two pictures, so the film is smooth on any computer.
 
